@@ -22,6 +22,8 @@ npm start       # plays it at http://127.0.0.1:4173
 npm test        # every check, after a build
 ```
 
+`FREE=1 node test/play.mjs cost` measures frame time. Run it alone.
+
 `build/race levels/pier.json 7 3600` runs race number 7 for 3600 ticks. It prints a fingerprint, then each racer's finish tick, falls and shoves.
 
 ## Layout
@@ -33,11 +35,40 @@ npm test        # every check, after a build
 | `race/` | The command-line runner |
 | `levels/` | Levels, as data |
 | `page/` | Drawing, camera, controls and sound |
-| `test/` | Checks that native and WebAssembly agree, that rivals finish, and that the page plays |
+| `page/places/` | One file for each place a course can be set in |
+| `test/` | Checks that native and WebAssembly agree, that rivals finish, and that the page draws what the rules say and plays |
+
+## Making a course
+
+Add a file to `levels/` and build. It becomes a course on the menu, with scenery, and `npm test` checks that rivals can finish it. `#its-file-name` in the address opens it.
+
+A level has a `name`, a `sea` height, `blocks`, a `route`, and `finish`, the number of the route point that ends the race, counting from 0. Everything else is optional. Distances are metres, angles are radians, and a course usually runs towards smaller `z`.
+
+| Part | What it is |
+|---|---|
+| `blocks` | Flat ground. `look` is `Deck`, `Path`, `Wall` or `Huts` |
+| `ramps` | Slopes, from `y0` to `y1` |
+| `curves` | Curved walls to run up, with a fence along the top |
+| `rails` | Waist-high fences between any two points |
+| `posts` | Round things to run around. `look` is `Keep` or `Treat` |
+| `rafts` | Moving platforms |
+| `spinners`, `rollers` | Hazards that knock racers over |
+| `props` | Scenery that nobody can touch: `Arch`, `Tower` or `Wheel` |
+| `route` | The way round. Points with `save` are where racers return after a fall, and `wide` says how far rivals spread out |
+
+`turned` gives a ramp, curve, raft or roller a quarter turn. `rules/level.blood` describes every number.
+
+`place` and `colours` pick the scenery the course opens with. Players can change both.
+
+## Making a place
+
+Copy a file in `page/places/`, then list it in `page/world.js`. A place says how each part looks, and `around` fills in the backdrop. `page/site.js` finds free space for it around any course, so a place MUST NOT use fixed positions near the track.
 
 ## Rules to keep
 
 - The same level, seed and wishes MUST always give the same race. The rules MUST NOT read a clock, the network, or any randomness but the seed.
 - People, rivals and the network all act through the same `Wish`, so none can do what the others cannot.
 - Levels are untrusted. `Level.load` MUST check every number before a race uses it.
-- The scenery in `page/world.js` still matches `levels/pier.json` by hand. Change both together.
+- The page draws the level that `race_level` hands back, never the file itself, so it cannot show something the rules refused.
+- Everything drawn on or beside the track MUST match what the rules make solid. `node test/play.mjs match` checks this on every course in every place.
+- Pink and white stripes mean danger. Nothing else may use them.
