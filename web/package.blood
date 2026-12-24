@@ -1,0 +1,7 @@
+/// What the page calls.
+Package {
+    name: "web"
+    caps: []
+    deps: [Dep { name: "rules" }]
+    ffi: Ffi { symbols: ["race_*"] }
+}

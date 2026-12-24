@@ -1,0 +1,72 @@
+namespace web
+
+/// Opens a race and returns its handle, or 0 if the level is not a good one.
+@export("race_open")
+pub fn race_open(level: [u8], seed: u32, people: u32, total: u32) -> u64 {
+    let l = try { rules.Level.load(level)? } catch { rules.BadLevel => return 0 }
+    std.hot.box_new<rules.World>(rules.World.new(move l, seed, people, total))
+}
+
+@export("race_close")
+pub fn race_close(handle: u64) { let _ = std.hot.try_box_take<rules.World>(handle) }
+
+/// Says what a person wants to do. The bits of `press` are jump, shove and back.
+@export("race_wish")
+pub fn race_wish(handle: u64, who: u32, x: f32, z: f32, press: u32) {
+    let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return }
+    defer { std.hot.box_put<rules.World>(handle, move w) }
+    if who.to_u64() >= w.racers.len() || !std.f32.is_finite(x) || !std.f32.is_finite(z) { return }
+    let long = std.f32.max(1.0, std.f32.hypot(x, z))
+    let old = w.racers[who.to_u64()].wish
+    w.racers[who.to_u64()].wish = rules.Wish { x: x / long, z: z / long, jump: old.jump || press & 1 != 0, shove: old.shove || press & 2 != 0, back: old.back || press & 4 != 0 }
+}
+
+/// Lets a rival's brain drive a person's racer, or gives it back.
+@export("race_auto")
+pub fn race_auto(handle: u64, who: u32, on: u32) {
+    let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return }
+    defer { std.hot.box_put<rules.World>(handle, move w) }
+    if who.to_u64() < w.racers.len() { w.racers[who.to_u64()].rival = on != 0 }
+}
+
+@export("race_step")
+pub fn race_step(handle: u64) {
+    let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return }
+    defer { std.hot.box_put<rules.World>(handle, move w) }
+    w.step()
+}
+
+/// The height of the ground, for keeping the camera out of it.
+@export("race_floor")
+pub fn race_floor(handle: u64, x: f32, z: f32) -> f32 {
+    let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return 0.0 }
+    defer { std.hot.box_put<rules.World>(handle, move w) }
+    w.floor(x, z).y
+}
+
+@export("race_print")
+pub fn race_print(handle: u64) -> u32 {
+    let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return 0 }
+    defer { std.hot.box_put<rules.World>(handle, move w) }
+    w.print()
+}
+
+priv fn put(mut out: [f32], mut at: u64, v: f32) { if at < out.len() { out[at] = v }; at += 1 }
+priv fn flag(b: bool) -> f32 { if b { 1.0 } else { 0.0 } }
+
+/// Writes the race as numbers: a header, racers, rafts, spinners, rollers, then this tick's events.
+@export("race_read")
+pub fn race_read(handle: u64, mut out: [f32]) -> u32 {
+    let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return 0 }
+    defer { std.hot.box_put<rules.World>(handle, move w) }
+    let at: u64 = 0
+    for v in [w.tick, w.clock, w.countdown, w.racers.len().to_u32(), w.raft_x.len().to_u32(), w.spin.len().to_u32(), w.roll_x.len().to_u32(), w.events.len().to_u32()] { put(mut out, mut at, v.to_f32()) }
+    for r in w.racers {
+        for v in [r.x, r.y, r.z, r.vx, r.vy, r.vz, r.face, flag(r.on), r.stun, r.safe, r.out, r.swing, r.along, r.finish.to_f32() * rules.DT, r.falls.to_f32(), r.shoves.to_f32()] { put(mut out, mut at, v) }
+    }
+    for v in w.raft_x { put(mut out, mut at, v) }
+    for v in w.spin { put(mut out, mut at, v) }
+    for v in w.roll_x { put(mut out, mut at, v) }
+    for e in w.events { for v in [e.cue.to_f32(), e.who.to_f32(), e.x, e.y, e.z, e.force] { put(mut out, mut at, v) } }
+    at.to_u32()
+}
