@@ -1,0 +1,7 @@
+/// Runs races from the command line, to check balance and that every machine agrees.
+Package {
+    name: "race"
+    entry: "race.main"
+    caps: [.Stdio, .Fs, .Env]
+    deps: [Dep { name: "rules" }]
+}

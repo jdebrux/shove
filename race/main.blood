@@ -1,0 +1,17 @@
+/// `race LEVEL SEED TICKS` prints how a race between rivals went, and its fingerprint.
+namespace race
+
+struct Usage {}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() < 3 { std.sys.Stdio.write_out("race LEVEL SEED TICKS\n") ?? (); return }
+    let bytes = std.sys.Fs.read_regular_bounded(args[0], 1_000_000) ?? std.bytes.Bytes.new()
+    let level = try { rules.Level.load(bytes.view_of())? } catch { rules.BadLevel { why } => { std.sys.Stdio.write_out("bad level: ${why}\n") ?? (); return } }
+    let w = rules.World.new(move level, std.num.parse_u32(args[1]) ?? 1, 0, 6)
+    let ticks = std.num.parse_u32(args[2]) ?? 3600
+    for _ in 0..ticks { w.step() }
+    std.sys.Stdio.write_out("${w.print()}") ?? ()
+    for r in w.racers { std.sys.Stdio.write_out(" ${r.finish}/${r.falls}/${r.shoves}") ?? () }
+    std.sys.Stdio.write_out("\n") ?? ()
+}
