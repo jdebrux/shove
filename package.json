@@ -1,0 +1,13 @@
+{
+  "name": "shove",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "./build.sh",
+    "start": "node test/serve.mjs",
+    "test": "./test/all.sh"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

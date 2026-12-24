@@ -1,0 +1,26 @@
+// `node test/balance.mjs LEVEL RACES`: how rivals do on a level, and where they fall.
+import { open } from './wasm.mjs'
+const [level = 'levels/pier.json', races = 100] = process.argv.slice(2)
+const { e, start } = await open('build/race.wasm', level)
+const N = 4096, out = Number(e.blood_alloc(N * 4, 16)), TOTAL = 6
+const times = Array.from({ length: TOTAL }, () => []), falls = {}, fell = Array(TOTAL).fill(0), wins = Array(TOTAL).fill(0)
+let lost = 0
+for (let s = 1; s <= +races; s++) {
+  const h = start(s, 0, TOTAL)
+  let v
+  for (let i = 0; i < 5400; i++) {
+    e.race_step(h)
+    const n = e.race_read(h, out, N); v = new Float32Array(e.memory.buffer, out, n)
+    const [, , , racers, rafts, spins, rolls, events] = v
+    for (let k = 0, at = 8 + racers * 16 + rafts + spins + rolls; k < events; k++, at += 6)
+      if (v[at] === 3) { fell[v[at + 1]]++; const z = Math.round(v[at + 4] / 4) * 4; falls[z] = (falls[z] ?? 0) + 1 }
+  }
+  let best = [Infinity]
+  for (let i = 0; i < TOTAL; i++) { const t = v[8 + i * 16 + 13]; if (t) { times[i].push(t); if (t < best[0]) best = [t, i] } else lost++ }
+  wins[best[1]]++
+  e.race_close(h)
+}
+const mid = a => a.sort((x, y) => x - y)[a.length >> 1]
+times.forEach((t, i) => console.log(`racer ${i}: finished ${t.length}/${races}, median ${mid(t)?.toFixed(1)} s, ${t[0]?.toFixed(1)} to ${t.at(-1)?.toFixed(1)}, ${(fell[i] / races).toFixed(1)} falls, ${wins[i]} wins`))
+console.log('never finished:', lost, ' falls by z:', JSON.stringify(falls))
+process.exit(lost ? 1 : 0)
