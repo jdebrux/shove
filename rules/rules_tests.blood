@@ -1,0 +1,136 @@
+namespace rules
+
+/// A straight 60 m walkway with a 4 m gap in the middle.
+priv fn strip(more: str) -> str {
+    "{\"name\":\"Strip\",\"sea\":-5,\"finish\":2,\"blocks\":[{\"x0\":-8,\"x1\":8,\"z0\":-28,\"z1\":10,\"y\":0},{\"x0\":-8,\"x1\":8,\"z0\":-60,\"z1\":-32,\"y\":0}],\"ramps\":[],\"curves\":[],\"rails\":[],\"posts\":[],\"rafts\":[],\"spinners\":[],\"rollers\":[],\"route\":[{\"x\":0,\"z\":0,\"wide\":1,\"save\":true},{\"x\":0,\"z\":-34,\"wide\":1,\"save\":true},{\"x\":0,\"z\":-50,\"wide\":1,\"save\":false},{\"x\":0,\"z\":-58,\"wide\":1,\"save\":false}]${more}}"
+}
+
+priv fn raw(s: str) -> Vec<u8> { [s.byte(i) for i in 0..s.len()] }
+
+priv fn refused(text: str) -> str { try { let _ = Level.load(raw(text))?; "" } catch { BadLevel { why } => why } }
+
+/// A race with the countdown already over.
+priv fn ready(seed: u32, people: u32, total: u32) -> World fails { BadLevel } {
+    let w = World.new(Level.load(raw(strip("")))?, seed, people, total)
+    for _ in 0..COUNTDOWN { w.step() }
+    move w
+}
+
+priv fn heard(w: World, cue: u32, who: u32) -> bool {
+    for e in w.events { if e.cue == cue && e.who == who { return true } }
+    false
+}
+
+test "a good level loads" { assert Level.load(raw(strip("")))?.route.len() == 4 }
+
+test "bad levels are refused, with a reason" {
+    let good = strip("")
+    assert refused("") != ""
+    assert refused("{}") != ""
+    assert refused("[1,2,3]") != ""
+    assert refused(good.replace("\"finish\":2", "\"finish\":9")) == "the finish must be a route point after the first"
+    assert refused(good.replace("\"finish\":2", "\"finish\":-1")) != ""
+    assert refused(good.replace("\"x0\":-8,\"x1\":8,\"z0\":-28", "\"x0\":8,\"x1\":-8,\"z0\":-28")) == "a number in the level is out of range"
+    assert refused(good.replace("\"x0\":-8,\"x1\":8,\"z0\":-28", "\"x0\":-8,\"x1\":1e30,\"z0\":-28")) != ""
+    assert refused(good.replace("\"z\":-34", "\"z\":-30")) == "every save point needs solid ground under it"
+    assert refused(good.replace("\"rafts\":[]", "\"rafts\":[{\"x\":0,\"z\":-30,\"y\":0,\"half_x\":2,\"half_z\":2,\"swing\":100,\"rate\":100,\"phase\":0}]")) != ""
+}
+
+test "damaged level files never crash the game" (seed: u64) {
+    let bytes = raw(strip(""))
+    let n = seed * 7919 + 1
+    for _ in 0..400 {
+        n = (n * 48271) % 2147483647
+        let at = n % bytes.len()
+        n = (n * 48271) % 2147483647
+        let was = bytes[at]
+        bytes[at] = (n % 256).to_u8()
+        let l = try { Level.load(bytes)? } catch { BadLevel => { bytes[at] = was; continue } }
+        let w = World.new(move l, 1, 0, 6)
+        for _ in 0..30 { w.step() }
+        bytes[at] = was
+    }
+}
+
+test "nobody moves until the countdown ends" {
+    let w = World.new(Level.load(raw(strip("")))?, 1, 1, 2)
+    let z = w.racers[0].z
+    for _ in 0..COUNTDOWN - 1 { w.racers[0].wish = Wish { z: -1.0, jump: true }; w.step() }
+    assert w.racers[0].z == z && w.racers[0].on && w.clock == 0
+    for _ in 0..30 { w.racers[0].wish = Wish { z: -1.0 }; w.step() }
+    assert w.racers[0].z < z - 2.0 && w.clock > 0
+}
+
+test "a jump goes up once and lands" {
+    let w = ready(1, 1, 1)?
+    w.racers[0].wish.jump = true
+    w.step()
+    assert heard(w, JUMPED, 0) && !w.racers[0].on
+    let top: f32 = 0.0
+    for i in 0..60 {
+        if i == 15 { w.racers[0].wish.jump = true }
+        w.step()
+        assert !heard(w, JUMPED, 0)
+        top = std.f32.max(top, w.racers[0].y)
+    }
+    assert top > 1.4 && top < 2.0 && w.racers[0].on && w.racers[0].y == 0.0
+}
+
+test "falling in returns a racer to their last save point" {
+    let w = ready(1, 1, 1)?
+    for _ in 0..600 {
+        w.racers[0].wish = Wish { z: -1.0 }
+        w.step()
+        if heard(w, SPLASHED, 0) { break }
+    }
+    assert w.racers[0].falls == 1 && w.racers[0].save == 0
+    for _ in 0..60 { w.step() }
+    assert w.racers[0].out <= 0.0 && std.f32.abs(w.racers[0].z) < 3.0 && w.racers[0].safe > 0.0
+}
+
+test "a shove hits whoever is in front, once" {
+    let w = ready(1, 3, 3)?
+    w.racers[0].x = 0.0; w.racers[0].z = 0.0
+    w.racers[1].x = 0.0; w.racers[1].z = -1.5
+    w.racers[2].x = 0.0; w.racers[2].z = 1.5
+    w.racers[0].wish.shove = true
+    w.step()
+    assert heard(w, KNOCKED, 1) && !heard(w, KNOCKED, 2) && w.racers[0].shoves == 1
+    assert !w.knock(1, 0.0, 0.0, 1.0, 1.0)
+    for _ in 0..30 { w.step() }
+    assert w.racers[1].z < -4.0
+}
+
+test "the finish is recorded once" {
+    let w = ready(1, 1, 1)?
+    let times: u32 = 0
+    for _ in 0..900 {
+        w.racers[0].wish = Wish { z: -1.0, jump: w.racers[0].z < -26.5 && w.racers[0].z > -28.0 }
+        w.step()
+        if heard(w, FINISHED, 0) { times += 1 }
+    }
+    assert times == 1 && w.racers[0].finish > 300 && w.racers[0].finish < 600 && w.racers[0].save == 1
+}
+
+test "every rival finishes, and the same seed gives the same race" (seed: u64) {
+    let a = ready(seed.to_u32(), 0, 12)?
+    let b = ready(seed.to_u32(), 0, 12)?
+    let c = ready(seed.to_u32() + 1, 0, 12)?
+    for _ in 0..1800 {
+        a.step()
+        b.step()
+        c.step()
+        assert a.print() == b.print()
+    }
+    assert a.print() != c.print()
+    for r in a.racers { assert r.finish > 0 }
+}
+
+test "going back returns a racer to their save point" {
+    let w = ready(1, 1, 1)?
+    for _ in 0..60 { w.racers[0].wish = Wish { z: -1.0 }; w.step() }
+    assert w.racers[0].z < -5.0
+    w.racers[0].wish = Wish { back: true }
+    w.step()
+    assert std.f32.abs(w.racers[0].z) < 3.0 && w.racers[0].falls == 0 && !w.racers[0].wish.back
+}

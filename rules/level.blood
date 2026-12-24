@@ -1,0 +1,118 @@
+/// A level is data, never code. Anyone can make one, so nothing in it is trusted.
+namespace rules
+
+/// A flat-topped block, seen from above. `y` is its top.
+@derive(Copy, std.Json)
+pub struct Block { pub x0: f32, pub x1: f32, pub z0: f32, pub z1: f32, pub y: f32 }
+
+/// A ramp. Heights run in a straight line from `y0` at `z0` to `y1` at `z1`.
+@derive(Copy, std.Json)
+pub struct Ramp { pub x0: f32, pub x1: f32, pub z0: f32, pub z1: f32, pub y0: f32, pub y1: f32 }
+
+/// A curved wall that rises from flat ground at `x` towards `side` (-1 or 1).
+@derive(Copy, std.Json)
+pub struct Curve { pub x: f32, pub side: f32, pub radius: f32, pub reach: f32, pub z0: f32, pub z1: f32 }
+
+/// A waist-high fence along z. A hard enough shove goes over it.
+@derive(Copy, std.Json)
+pub struct Rail { pub x: f32, pub z0: f32, pub z1: f32, pub y: f32 }
+
+/// A round post to run around.
+@derive(Copy, std.Json)
+pub struct Post { pub x: f32, pub z: f32, pub radius: f32, pub top: f32 }
+
+/// A platform that drifts from side to side and carries whoever stands on it.
+@derive(Copy, std.Json)
+pub struct Raft { pub x: f32, pub z: f32, pub y: f32, pub half_x: f32, pub half_z: f32, pub swing: f32, pub rate: f32, pub phase: f32 }
+
+/// A bar that turns about its middle and knocks racers over.
+@derive(Copy, std.Json)
+pub struct Spinner { pub x: f32, pub z: f32, pub top: f32, pub half: f32, pub rate: f32, pub angle: f32 }
+
+/// A barrel that rolls from side to side and knocks racers over.
+@derive(Copy, std.Json)
+pub struct Roller { pub x: f32, pub z: f32, pub top: f32, pub half_x: f32, pub half_z: f32, pub swing: f32, pub rate: f32 }
+
+/// A point on the way round. `wide` says how far racers spread out here, from 0 to 1.
+/// Falling returns a racer to the last point they passed that has `save`.
+@derive(Copy, std.Json)
+pub struct Point { pub x: f32, pub z: f32, pub wide: f32, pub save: bool }
+
+@derive(std.Json)
+pub struct Level {
+    pub name: str
+    /// Falling below this height is a splash.
+    pub sea: f32
+    /// Which route point is the finish. Any after it are for slowing down.
+    pub finish: u32
+    pub blocks: Vec<Block>
+    pub ramps: Vec<Ramp>
+    pub curves: Vec<Curve>
+    pub rails: Vec<Rail>
+    pub posts: Vec<Post>
+    pub rafts: Vec<Raft>
+    pub spinners: Vec<Spinner>
+    pub rollers: Vec<Roller>
+    pub route: Vec<Point>
+}
+
+pub struct BadLevel { pub why: str }
+
+const MOST_PARTS: u64 = 2000
+const MOST_BYTES: u64 = 1_000_000
+const FAR: f32 = 5000.0
+
+/// Checks every number in a level before anything runs on it.
+pub fn Level.load(bytes: [u8]) -> Level fails { BadLevel } {
+    if bytes.len() > MOST_BYTES { fail BadLevel { why: "the level is too big" } }
+    let l = try { std.json.decode_bytes<Level>(bytes)? } catch { std.json.Bad => fail BadLevel { why: "the level is not valid JSON of the right shape" } }
+    let parts = l.blocks.len() + l.ramps.len() + l.curves.len() + l.rails.len() + l.posts.len() + l.rafts.len() + l.spinners.len() + l.rollers.len() + l.route.len()
+    if parts > MOST_PARTS { fail BadLevel { why: "the level has too many parts" } }
+    if l.route.len() < 2 { fail BadLevel { why: "the route needs at least two points" } }
+    if l.finish == 0 || l.finish.to_u64() >= l.route.len() { fail BadLevel { why: "the finish must be a route point after the first" } }
+    if !l.route[0].save { fail BadLevel { why: "the first route point must be a save point" } }
+    let ok = near(l.sea)
+    for b in l.blocks { ok = ok && span(b.x0, b.x1) && span(b.z0, b.z1) && near(b.y) }
+    for r in l.ramps { ok = ok && span(r.x0, r.x1) && span(r.z0, r.z1) && near(r.y0) && near(r.y1) }
+    for c in l.curves { ok = ok && near(c.x) && (c.side == 1.0 || c.side == -1.0) && size(c.radius) && size(c.reach) && c.reach < c.radius && span(c.z0, c.z1) }
+    for r in l.rails { ok = ok && near(r.x) && span(r.z0, r.z1) && near(r.y) }
+    for p in l.posts { ok = ok && near(p.x) && near(p.z) && size(p.radius) && near(p.top) }
+    for r in l.rafts { ok = ok && near(r.x) && near(r.z) && near(r.y) && size(r.half_x) && size(r.half_z) && pace(r.swing, r.rate) && near(r.phase) }
+    for s in l.spinners { ok = ok && near(s.x) && near(s.z) && near(s.top) && size(s.half) && pace(s.half, s.rate) && near(s.angle) }
+    for r in l.rollers { ok = ok && near(r.x) && near(r.z) && near(r.top) && size(r.half_x) && size(r.half_z) && pace(r.swing, r.rate) }
+    for p in l.route { ok = ok && near(p.x) && near(p.z) && p.wide >= 0.0 && p.wide <= 1.0 }
+    for i in 1..l.route.len() { ok = ok && std.f32.hypot(l.route[i].x - l.route[i - 1].x, l.route[i].z - l.route[i - 1].z) > 0.5 }
+    if !ok { fail BadLevel { why: "a number in the level is out of range" } }
+    for p in l.route { if p.save && l.ground(p.x, p.z).y <= l.sea { fail BadLevel { why: "every save point needs solid ground under it" } } }
+    l
+}
+
+/// These also refuse NaN, because every comparison with NaN is false.
+priv fn near(v: f32) -> bool { v > -FAR && v < FAR }
+priv fn size(v: f32) -> bool { v > 0.05 && v < FAR }
+priv fn span(a: f32, b: f32) -> bool { near(a) && near(b) && a < b }
+/// Moving parts may not go faster than 60 metres a second.
+priv fn pace(reach: f32, rate: f32) -> bool { near(reach) && near(rate) && std.f32.abs(reach * rate) < 60.0 }
+
+@derive(Copy)
+pub struct Floor { pub y: f32, pub curved: bool, pub raft: u32 }
+const NO_RAFT: u32 = 4_294_967_295
+/// No ground at all.
+const NOTHING: f32 = -9999.0
+
+/// The highest still ground at a spot.
+pub fn Level.ground(l: Level, x: f32, z: f32) -> Floor {
+    let f = Floor { y: NOTHING, curved: false, raft: NO_RAFT }
+    for b in l.blocks { if x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.y > f.y { f.y = b.y } }
+    for r in l.ramps {
+        if x > r.x0 && x < r.x1 && z >= r.z0 && z <= r.z1 { f.y = std.f32.max(f.y, r.y0 + (r.y1 - r.y0) * (z - r.z0) / (r.z1 - r.z0)) }
+    }
+    for c in l.curves {
+        let d = (x - c.x) * c.side
+        if d > 0.0 && d < c.reach && z > c.z0 && z < c.z1 {
+            let y = c.radius - std.f32.sqrt(c.radius * c.radius - d * d)
+            if y >= f.y { f.y = y; f.curved = true }
+        }
+    }
+    f
+}

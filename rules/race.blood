@@ -1,0 +1,415 @@
+namespace rules
+
+pub const TICKS: u32 = 60
+pub const DT: f32 = 0.016666668
+pub const COUNTDOWN: u32 = 180
+
+const GRAVITY: f32 = 24.0
+/// Falling is quicker than rising, so jumps feel snappy.
+const FALL: f32 = 32.4
+const TOP_SPEED: f32 = 9.2
+const PUSH_OFF: f32 = 40.0
+const GRIP: f32 = 34.0
+const JUMP: f32 = 9.0
+/// How high a ledge can be walked onto.
+const STEP: f32 = 0.5
+
+/// Something worth a sound or a puff of dust.
+@derive(Copy)
+pub struct Event { pub cue: u32, pub who: u32, pub x: f32, pub y: f32, pub z: f32, pub force: f32 }
+
+pub const JUMPED: u32 = 1
+pub const LANDED: u32 = 2
+pub const SPLASHED: u32 = 3
+pub const KNOCKED: u32 = 4
+pub const SWUNG: u32 = 5
+pub const SAVED: u32 = 6
+pub const FINISHED: u32 = 7
+
+/// What a racer wants to do. People, rivals and the network all fill in the same thing.
+@derive(Copy)
+pub struct Wish {
+    pub x: f32 = 0.0, pub z: f32 = 0.0
+    pub jump: bool = false, pub shove: bool = false
+    /// Go back to the last save point.
+    pub back: bool = false
+}
+
+@derive(Copy)
+pub struct Racer {
+    pub x: f32, pub y: f32, pub z: f32
+    pub vx: f32 = 0.0, pub vy: f32 = 0.0, pub vz: f32 = 0.0
+    pub face: f32
+    pub on: bool = true
+    /// The height they last stood at.
+    pub ground: f32 = 0.0
+    /// Seconds left of each state.
+    pub stun: f32 = 0.0, pub safe: f32 = 0.0, pub out: f32 = 0.0, pub swing: f32 = 0.0
+    pub rest: f32 = 0.0, pub late: f32 = 0.0, pub early: f32 = 0.0
+    pub wish: Wish = Wish {}
+    /// Where they are on the route.
+    pub leg: u32 = 0, pub along: f32 = 0.0, pub save: u32 = 0
+    /// The tick they finished on, or 0.
+    pub finish: u32 = 0
+    pub falls: u32 = 0, pub shoves: u32 = 0
+    /// Rivals only.
+    pub rival: bool = false, pub lane: f32 = 0.0, pub skill: f32 = 1.0, pub boost: f32 = 1.0
+    pub dodge: f32 = 0.0, pub dodge_way: f32 = 1.0, pub hop: f32 = 0.0, pub miss: f32 = 0.0
+    /// The furthest they have got since they last came back, and how long ago.
+    pub best: f32 = 0.0, pub idle: f32 = 0.0
+}
+
+pub struct World {
+    pub level: Level
+    pub racers: Vec<Racer>
+    pub events: Vec<Event>
+    pub tick: u32
+    /// Ticks since the start signal.
+    pub clock: u32
+    pub countdown: u32
+    /// Where each moving part is this tick, and how fast it is going.
+    pub raft_x: Vec<f32>, pub raft_v: Vec<f32>
+    pub spin: Vec<f32>
+    pub roll_x: Vec<f32>, pub roll_v: Vec<f32>
+    /// Distance from the start to each route point.
+    pub miles: Vec<f32>
+    rng: u32
+}
+
+const MOST_RACERS: u64 = 12
+const LANES: [f32; 8] = [0.0, 4.6, -3.6, 5.4, -5.0, 3.2, -1.8, 2.0]
+
+/// The first `people` racers wait for wishes. The rest are rivals.
+pub fn World.new(move level: Level, seed: u32, people: u32, total: u32) -> World {
+    let miles: Vec<f32> = [0.0]
+    for i in 1..level.route.len() { miles.push(miles[i - 1] + std.f32.hypot(level.route[i].x - level.route[i - 1].x, level.route[i].z - level.route[i - 1].z)) }
+    let raft_x: Vec<f32> = [0.0 for _ in level.rafts]
+    let raft_v: Vec<f32> = [0.0 for _ in level.rafts]
+    let spin: Vec<f32> = [s.angle for s in level.spinners]
+    let roll_x: Vec<f32> = [0.0 for _ in level.rollers]
+    let roll_v: Vec<f32> = [0.0 for _ in level.rollers]
+    let w = World { level: move level, racers: [], events: [], tick: 0, clock: 0, countdown: COUNTDOWN, raft_x: move raft_x, raft_v: move raft_v, spin: move spin, roll_x: move roll_x, roll_v: move roll_v, miles: move miles, rng: mix(2166136261, seed) | 1 }
+    w.move_parts()
+    let a = w.level.route[0]
+    let (dx, dz) = w.heading(0)
+    for i in 0..std.num.min(total.to_u64(), MOST_RACERS) {
+        // Two rows of six, filled from the middle. People start a step back, to see who they are chasing.
+        let seat = (i % 6 + 1) / 2
+        let across = if i % 2 == 0 { seat.to_f32() * 2.0 + 1.0 } else { 1.0 - seat.to_f32() * 2.0 }
+        let back = (i / 6).to_f32() * 2.4 + (if i < people.to_u64() { 1.6 } else { 0.0 })
+        let x = a.x - dz * across - dx * back
+        let z = a.z + dx * across - dz * back
+        let rival = i >= people.to_u64()
+        let keen = w.roll()
+        let lean = w.roll() - 0.5
+        w.racers.push(Racer { x, y: w.floor(x, z).y, z, face: std.f32.atan2(dx, dz), rival, lane: LANES[i % 8] + lean * 2.0, skill: 0.92 + 0.08 * keen })
+    }
+    move w
+}
+
+/// A number from 0 up to 1, by Marsaglia's xorshift. Seeded, so the same race always plays out the same way.
+pub fn World.roll(mut w: World) -> f32 {
+    let s = w.rng
+    s = s ^ (s << 13)
+    s = s ^ (s >> 17)
+    s = s ^ (s << 5)
+    w.rng = s
+    (s >> 8).to_f32() / 16777216.0
+}
+
+/// The way the route runs from point `leg`.
+pub fn World.heading(w: World, leg: u32) -> (f32, f32) {
+    let i = std.num.min(leg.to_u64(), w.level.route.len() - 2)
+    let a = w.level.route[i]
+    let b = w.level.route[i + 1]
+    let l = std.f32.hypot(b.x - a.x, b.z - a.z)
+    ((b.x - a.x) / l, (b.z - a.z) / l)
+}
+
+priv fn World.move_parts(mut w: World) {
+    let t = w.tick.to_f32() * DT
+    for i in 0..w.level.rafts.len() {
+        let r = w.level.rafts[i]
+        let (s, c) = std.f32.sin_cos(t * r.rate + r.phase)
+        w.raft_x[i] = r.x + s * r.swing
+        w.raft_v[i] = c * r.swing * r.rate
+    }
+    for i in 0..w.level.spinners.len() { w.spin[i] = std.f32.rem_euclid(w.level.spinners[i].angle + t * w.level.spinners[i].rate, std.f32.TAU) }
+    for i in 0..w.level.rollers.len() {
+        let r = w.level.rollers[i]
+        let (s, c) = std.f32.sin_cos(t * r.rate)
+        w.roll_x[i] = r.x + s * r.swing
+        w.roll_v[i] = c * r.swing * r.rate
+    }
+}
+
+/// The highest ground at a spot, moving parts included.
+pub fn World.floor(w: World, x: f32, z: f32) -> Floor {
+    let f = w.level.ground(x, z)
+    for i in 0..w.level.rafts.len() {
+        let r = w.level.rafts[i]
+        if std.f32.abs(x - w.raft_x[i]) < r.half_x && std.f32.abs(z - r.z) < r.half_z && r.y > f.y { f.y = r.y; f.curved = false; f.raft = i.to_u32() }
+    }
+    f
+}
+
+/// How fast the raft under a racer is carrying them.
+priv fn World.ride(w: World, r: Racer) -> f32 {
+    let f = w.floor(r.x, r.z)
+    if f.raft != NO_RAFT && r.y < f.y + 0.4 { w.raft_v[f.raft.to_u64()] } else { 0.0 }
+}
+
+priv fn World.say(mut w: World, cue: u32, who: u64, r: Racer, force: f32) {
+    w.events.push(Event { cue, who: who.to_u32(), x: r.x, y: r.y, z: r.z, force })
+}
+
+/// Advances the whole race by one tick.
+pub fn World.step(mut w: World) {
+    w.events.clear()
+    w.tick += 1
+    if w.countdown > 0 { w.countdown -= 1 } else { w.clock += 1 }
+    w.move_parts()
+    for i in 0..w.racers.len() {
+        if w.racers[i].rival || w.racers[i].finish > 0 { w.think(i) }
+        if w.countdown > 0 { w.racers[i].wish = Wish {} }
+        w.act(i)
+    }
+    w.part_racers()
+}
+
+pub fn wrap(a: f32) -> f32 { a - std.f32.TAU * std.f32.round(a / std.f32.TAU) }
+
+priv fn World.act(mut w: World, i: u64) {
+    let r = w.racers[i]
+    if r.out > 0.0 {
+        r.out -= DT
+        if r.out <= 0.0 { r = w.returned(r) }
+        w.racers[i] = r
+        return
+    }
+    r.stun = std.f32.max(0.0, r.stun - DT)
+    r.safe = std.f32.max(0.0, r.safe - DT)
+    r.swing = std.f32.max(0.0, r.swing - DT)
+    r.rest = std.f32.max(0.0, r.rest - DT)
+    r.late = std.f32.max(0.0, r.late - DT)
+    r.early = std.f32.max(0.0, r.early - DT)
+
+    // Steer towards the wished speed.
+    let wish = r.wish
+    r.wish.jump = false
+    r.wish.shove = false
+    r.wish.back = false
+    if wish.back && r.stun <= 0.0 && r.finish == 0 { w.racers[i] = w.returned(r); return }
+    let much = std.f32.min(1.0, std.f32.hypot(wish.x, wish.z))
+    let control: f32 = if r.stun > 0.0 { 0.04 } else if r.on { 1.0 } else { 0.42 }
+    let ax = wish.x * TOP_SPEED * r.boost - r.vx
+    let az = wish.z * TOP_SPEED * r.boost - r.vz
+    let need = std.f32.hypot(ax, az)
+    let can = (if much > 0.05 { PUSH_OFF } else if r.on { GRIP } else { 1.0 }) * control * DT
+    if need > 0.0 {
+        let k = std.f32.min(1.0, can / need)
+        r.vx += ax * k
+        r.vz += az * k
+    }
+    if r.on {
+        let e: f32 = 0.15
+        let here = w.floor(r.x, r.z)
+        let sx = (w.floor(r.x + e, r.z).y - w.floor(r.x - e, r.z).y) / (2.0 * e)
+        let sz = (w.floor(r.x, r.z + e).y - w.floor(r.x, r.z - e).y) / (2.0 * e)
+        let k = GRAVITY * (if here.curved { 0.8 } else { 0.25 }) * DT
+        if std.f32.abs(sx) < 3.0 { r.vx -= sx * k }
+        if std.f32.abs(sz) < 3.0 { r.vz -= sz * k }
+    }
+
+    // A jump pressed just before landing, or just after an edge, still counts.
+    if wish.jump { r.early = 0.13 }
+    if r.early > 0.0 && r.stun <= 0.0 && (r.on || r.late > 0.0) {
+        r.vy = std.f32.min(13.0, std.f32.max(r.vy, 0.0) + JUMP)
+        if r.on { r.vx += w.ride(r) }
+        r.on = false
+        r.early = 0.0
+        r.late = 0.0
+        w.say(JUMPED, i, r, 1.0)
+    }
+    if wish.shove && r.rest <= 0.0 && r.stun <= 0.0 { r = w.shove(i, r) }
+
+    // Move, one direction at a time so racers slide along walls.
+    let nx = r.x + r.vx * DT
+    let nz = r.z + r.vz * DT
+    for f in w.level.rails {
+        if r.z > f.z0 && r.z < f.z1 && r.y < f.y + 1.0 && r.y > f.y - 0.6 && (r.x - f.x) * (nx - f.x) <= 0.0 { nx = r.x; r.vx = r.vx * -0.3 }
+    }
+    let side = w.floor(nx + std.f32.signum(r.vx) * 0.35, r.z)
+    if side.y > r.y + STEP && !side.curved { nx = r.x; r.vx = 0.0 }
+    let ahead = w.floor(nx, nz + std.f32.signum(r.vz) * 0.35)
+    if ahead.y > r.y + STEP && !ahead.curved { nz = r.z; r.vz = 0.0 }
+    for p in w.level.posts {
+        let dx = nx - p.x
+        let dz = nz - p.z
+        let d = std.f32.hypot(dx, dz)
+        if d < p.radius && d > 0.001 && r.y < p.top { nx = p.x + dx / d * p.radius; nz = p.z + dz / d * p.radius }
+    }
+    r.x = nx
+    r.z = nz
+    let floor = w.floor(r.x, r.z)
+    if r.on {
+        let ride = w.ride(r)
+        r.x += ride * DT
+        let up = floor.y - r.y
+        if up < -0.35 {
+            r.on = false
+            r.late = 0.1
+            r.vx += ride
+            r.vy = std.f32.max(r.vy, 0.0)
+        } else {
+            r.y = floor.y
+            r.ground = floor.y
+            r.vy += (std.f32.clamp(up / DT, -12.0, 12.0) - r.vy) * 0.5
+        }
+    } else {
+        r.vy -= (if r.vy < 0.0 { FALL } else { GRAVITY }) * DT
+        r.y += r.vy * DT
+        if r.vy <= 0.0 && r.y <= floor.y && floor.y - r.y < 0.75 {
+            w.say(LANDED, i, r, std.f32.clamp(-r.vy / 14.0, 0.0, 1.0))
+            r.y = floor.y
+            r.ground = floor.y
+            r.vy = 0.0
+            r.on = true
+            r.vx -= w.ride(r)
+        }
+    }
+    let speed = std.f32.hypot(r.vx, r.vz)
+    if r.stun <= 0.0 && speed > 0.8 { r.face = wrap(r.face + wrap(std.f32.atan2(r.vx, r.vz) - r.face) * 0.208) }
+
+    r = w.placed(i, r)
+    if r.y < w.level.sea {
+        r.out = 0.9
+        r.falls += 1
+        w.say(SPLASHED, i, r, 1.0)
+    }
+    w.racers[i] = r
+    w.hazards(i)
+}
+
+/// Finds a racer on the route, and records save points and the finish.
+priv fn World.placed(mut w: World, i: u64, r: Racer) -> Racer {
+    let out = r
+    let last = w.level.route.len() - 2
+    let from = if r.leg > 0 { r.leg.to_u64() - 1 } else { 0 }
+    let best: f32 = std.f32.INFINITY
+    for k in from..=std.num.min(r.leg.to_u64() + 1, last) {
+        let a = w.level.route[k]
+        let (dx, dz) = w.heading(k.to_u32())
+        let long = w.miles[k + 1] - w.miles[k]
+        let t = std.f32.clamp((r.x - a.x) * dx + (r.z - a.z) * dz, 0.0, long)
+        let off = std.f32.hypot(r.x - a.x - dx * t, r.z - a.z - dz * t)
+        if off <= best { best = off; out.leg = k.to_u32(); out.along = w.miles[k] + t }
+    }
+    if !r.on || best > 14.0 { return out }
+    for k in (r.save.to_u64() + 1)..w.level.route.len() {
+        if out.along < w.miles[k] { break }
+        if w.level.route[k].save { out.save = k.to_u32(); w.say(SAVED, i, r, 1.0) }
+    }
+    if out.finish == 0 && w.clock > 0 && out.along >= w.miles[w.level.finish.to_u64()] { out.finish = w.clock; w.say(FINISHED, i, r, 1.0) }
+    out
+}
+
+/// Puts a racer back at their last save point, dropping in from above.
+pub fn World.returned(w: World, r: Racer) -> Racer {
+    let p = w.level.route[r.save.to_u64()]
+    let (dx, dz) = w.heading(r.save)
+    let across = std.f32.clamp(r.lane * 0.6, -4.0, 4.0) * std.f32.max(p.wide, 0.3)
+    let x = p.x - dz * across
+    let z = p.z + dx * across
+    let y = w.floor(x, z).y
+    Racer { x, z, y: (if y > w.level.sea { y } else { w.level.sea + 6.0 }) + 2.5, vx: 0.0, vy: 0.0, vz: 0.0, on: false, stun: 0.0, out: 0.0, safe: 1.5, leg: r.save, along: w.miles[r.save.to_u64()], best: 0.0, idle: 0.0, face: std.f32.atan2(dx, dz), ..r }
+}
+
+/// Knocks a racer flying, unless they were hit a moment ago. Says whether it landed.
+pub fn World.knock(mut w: World, i: u64, vx: f32, vz: f32, up: f32, stun: f32) -> bool {
+    let r = w.racers[i]
+    if r.safe > 0.0 || r.out > 0.0 { return false }
+    r.vx = vx
+    r.vz = vz
+    r.vy = up
+    r.on = false
+    r.stun = stun
+    r.safe = stun + 0.9
+    w.racers[i] = r
+    w.say(KNOCKED, i, r, 1.0)
+    true
+}
+
+pub fn World.shove(mut w: World, i: u64, r: Racer) -> Racer {
+    let me = r
+    let (fx, fz) = std.f32.sin_cos(r.face)
+    me.rest = 0.8
+    me.swing = 0.28
+    me.vx += fx * 3.0
+    me.vz += fz * 3.0
+    w.say(SWUNG, i, me, 1.0)
+    for j in 0..w.racers.len() {
+        if j == i { continue }
+        let o = w.racers[j]
+        let dx = o.x - r.x
+        let dz = o.z - r.z
+        let d = std.f32.hypot(dx, dz)
+        if d < 2.2 && std.f32.abs(o.y - r.y) < 1.4 && dx * fx + dz * fz > d * 0.3 && w.knock(j, fx * 13.0, fz * 13.0, 6.0, 0.75) { me.shoves += 1 }
+    }
+    me
+}
+
+priv fn World.hazards(mut w: World, i: u64) {
+    for k in 0..w.level.spinners.len() {
+        let s = w.level.spinners[k]
+        let r = w.racers[i]
+        let (sn, cs) = std.f32.sin_cos(w.spin[k])
+        let dx = r.x - s.x
+        let dz = r.z - s.z
+        let along = dx * cs - dz * sn
+        if std.f32.abs(along) < s.half && std.f32.abs(dx * sn + dz * cs) < 0.62 && r.y < s.top && r.y > s.top - 2.5 {
+            let hard = -std.f32.signum(along) * std.f32.signum(s.rate) * (5.0 + std.f32.abs(along * s.rate))
+            let _ = w.knock(i, sn * hard, cs * hard, 6.0, 0.75)
+        }
+    }
+    for k in 0..w.level.rollers.len() {
+        let c = w.level.rollers[k]
+        let r = w.racers[i]
+        if r.y < c.top && r.y > c.top - 2.5 && std.f32.abs(r.x - w.roll_x[k]) < c.half_x && std.f32.abs(r.z - c.z) < c.half_z {
+            let _ = w.knock(i, std.f32.signum(w.roll_v[k]) * 9.0, 2.0, 5.0, 0.7)
+        }
+    }
+}
+
+/// Racers cannot stand inside each other.
+priv fn World.part_racers(mut w: World) {
+    for i in 0..w.racers.len() {
+        for j in (i + 1)..w.racers.len() {
+            let a = w.racers[i]
+            let b = w.racers[j]
+            let dx = b.x - a.x
+            let dz = b.z - a.z
+            let d = std.f32.hypot(dx, dz)
+            if d < 0.95 && d > 0.001 && std.f32.abs(a.y - b.y) < 1.6 && a.out <= 0.0 && b.out <= 0.0 {
+                let k = (0.95 - d) / d * 0.4
+                w.racers[i].x = a.x - dx * k
+                w.racers[i].z = a.z - dz * k
+                w.racers[j].x = b.x + dx * k
+                w.racers[j].z = b.z + dz * k
+            }
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn mix(h: u32, x: u32) -> u32 { (h ^ x) * 16777619 }
+
+/// A fingerprint of the race. Two machines that agree on it agree on everything.
+pub fn World.print(w: World) -> u32 {
+    let h: u32 = 2166136261
+    for r in w.racers {
+        for v in [r.x, r.y, r.z, r.vx, r.vy, r.vz, r.face, r.along] { h = mix(h, v.to_bits()) }
+        for v in [r.save, r.finish, r.falls, r.shoves] { h = mix(h, v) }
+    }
+    mix(h, w.rng)
+}

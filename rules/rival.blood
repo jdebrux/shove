@@ -1,0 +1,126 @@
+/// How rivals decide. They only fill in a wish, so they can never do what a person could not.
+namespace rules
+
+/// The first solid thing that matters just ahead: a drop, a ledge to hop, or a wall to go round.
+priv fn World.rise(w: World, r: Racer, x: f32, z: f32, far: f32) -> f32 { w.floor(r.x + x * far, r.z + z * far).y - r.y }
+
+/// Seconds until a racer in the air, or one about to jump, is back at the height they left.
+priv fn airtime(r: Racer) -> f32 {
+    let vy = if r.on { JUMP } else { r.vy }
+    let up = std.f32.max(0.0, vy) / GRAVITY
+    let high = (if r.on { 0.0 } else { std.f32.max(0.0, r.y - r.ground) }) + up * up * GRAVITY * 0.5
+    std.f32.max(0.1, up + (if vy < 0.0 { vy / FALL } else { 0.0 }) + std.f32.sqrt((if vy < 0.0 { vy * vy / FALL / FALL } else { 0.0 }) + 2.0 * high / FALL))
+}
+
+pub fn World.think(mut w: World, i: u64) {
+    let r = w.racers[i]
+    let last = w.level.route.len() - 1
+    // Aim a few metres down the route, in their own lane.
+    let goal = std.f32.min(r.along + 4.5, w.miles[last])
+    let k = r.leg.to_u64()
+    while k + 1 < last && w.miles[k + 1] < goal { k += 1 }
+    let a = w.level.route[k]
+    let b = w.level.route[k + 1]
+    let t = (goal - w.miles[k]) / (w.miles[k + 1] - w.miles[k])
+    let (dx, dz) = w.heading(k.to_u32())
+    let across = r.lane * (a.wide + (b.wide - a.wide) * t)
+    let tx = a.x + (b.x - a.x) * t - dz * across
+    let tz = a.z + (b.z - a.z) * t + dx * across
+    let stop = r.along >= w.miles[last] - 1.0
+
+    // Rafts: judge where the next one will be on landing, and wait until it lines up.
+    let next: f32 = 9.5
+    let air = airtime(r)
+    let hold = false
+    let pace: f32 = 1.0
+    for n in 0..w.level.rafts.len() {
+        let q = w.level.rafts[n]
+        let far = (w.raft_x[n] - r.x) * dx + (q.z - r.z) * dz
+        if far > (if r.on { q.half_z * 0.9 } else { -1.0 }) && far < next {
+            next = far
+            let (sn, _) = std.f32.sin_cos((w.tick.to_f32() * DT + air) * q.rate + q.phase)
+            tx = q.x + sn * q.swing + r.miss
+            tz = q.z
+            let off = std.f32.abs((tx - r.x) * dz - (tz - r.z) * dx)
+            hold = r.on && off > q.half_x * 0.7 && w.rise(r, dx, dz, 2.2) < -3.0
+            pace = if r.on { 1.0 } else { std.f32.min(1.0, std.f32.hypot(tx - r.x, tz - r.z) / (air * TOP_SPEED)) }
+        }
+    }
+    let ex = tx - r.x
+    let ez = tz - r.z
+    let e = std.f32.max(std.f32.hypot(ex, ez), 0.001)
+    let wish = Wish { x: ex / e * pace, z: ez / e * pace }
+    if hold {
+        // Stand a short run back from the edge, as close to the next raft as this ground allows.
+        let own = w.floor(r.x, r.z).raft
+        let side = std.f32.clamp(-ex * dz + ez * dx, -2.0, 2.0)
+        let on = if w.rise(r, dx, dz, 1.4) < -1.0 { -0.4 } else if w.rise(r, dx, dz, 1.8) < -1.0 { 0.0 } else { 0.3 }
+        if own != NO_RAFT {
+            let q = w.level.rafts[own.to_u64()]
+            let mine = -(r.x - w.raft_x[own.to_u64()]) * dz + (r.z - q.z) * dx
+            side = std.f32.clamp(mine + side, 0.9 - q.half_x, q.half_x - 0.9) - mine
+        }
+        side = std.f32.clamp(side, -0.8, 0.8)
+        wish.x = dx * on - dz * side
+        wish.z = dz * on + dx * side
+    }
+    // Hold a straight line over a gap, whatever the route does.
+    let fast = std.f32.hypot(r.vx, r.vz)
+    if !r.on && next > 9.0 && fast > 3.0 && w.rise(r, 0.0, 0.0, 0.0) < -6.0 { wish = Wish { x: r.vx / fast, z: r.vz / fast } }
+    if stop { wish = Wish {} }
+    stop = stop || hold
+
+    // Keep the race close: ease off when far ahead of every person, dig in when far behind.
+    let lead: f32 = -1.0
+    for o in w.racers { if !o.rival && o.finish == 0 { lead = std.f32.max(lead, o.along) } }
+    r.boost = r.skill * (if lead < 0.0 { 1.0 } else if r.along - lead > 12.0 { 0.86 } else if lead - r.along > 12.0 { 1.07 } else { 1.0 })
+
+    // Go round anything too tall to jump.
+    r.dodge = std.f32.max(0.0, r.dodge - DT)
+    r.hop = std.f32.max(0.0, r.hop - DT)
+    if r.dodge <= 0.0 && w.rise(r, wish.x, wish.z, 1.2) > 1.8 { r.dodge = 0.45; r.dodge_way = if across > 0.0 { -1.0 } else { 1.0 } }
+    if r.dodge > 0.0 { wish.x = -dz * r.dodge_way - dx * 0.15; wish.z = dx * r.dodge_way - dz * 0.15 }
+
+    if (r.on || r.late > 0.0) && !stop {
+        // Leave drops to the last moment, for the longest run-up.
+        let edge = 0.3 + fast * 0.03
+        if w.rise(r, wish.x, wish.z, edge) < -1.0 || w.rise(r, wish.x, wish.z, 0.9) > STEP { wish.jump = true }
+        if r.hop <= 0.0 && w.danger(r) {
+            // Everyone misjudges a hazard now and then.
+            r.hop = 0.9
+            if w.roll() < r.skill - 0.14 { wish.jump = true }
+        }
+    }
+    if w.clock > 4 * TICKS && r.rest <= 0.0 && r.finish == 0 && w.roll() < 0.012 {
+        let (fx, fz) = std.f32.sin_cos(r.face)
+        for j in 0..w.racers.len() {
+            let o = w.racers[j]
+            let ox = o.x - r.x
+            let oz = o.z - r.z
+            if j != i && o.finish == 0 && std.f32.hypot(ox, oz) < 2.0 && ox * fx + oz * fz > 0.8 { wish.shove = true }
+        }
+    }
+    // Knocked somewhere with no way on, like anyone else they give up and go back.
+    if r.along > r.best + 1.0 { r.best = r.along; r.idle = 0.0 } else { r.idle += DT }
+    if r.idle > 7.0 && r.finish == 0 { wish.back = true }
+    // Every jump is judged a little differently.
+    if wish.jump { r.miss = (w.roll() - 0.5) * 4.0 * (1.15 - r.skill) }
+    r.wish = wish
+    w.racers[i] = r
+}
+
+/// Whether a moving hazard is about to reach a racer.
+priv fn World.danger(w: World, r: Racer) -> bool {
+    for k in 0..w.level.spinners.len() {
+        let s = w.level.spinners[k]
+        let (sn, cs) = std.f32.sin_cos(w.spin[k])
+        let dx = r.x - s.x
+        let dz = r.z - s.z
+        if std.f32.abs(dx * cs - dz * sn) < s.half + 0.3 && std.f32.abs(dx * sn + dz * cs) < 2.2 && std.f32.abs(s.top - r.y) < 2.5 { return true }
+    }
+    for k in 0..w.level.rollers.len() {
+        let c = w.level.rollers[k]
+        if std.f32.hypot(r.x - w.roll_x[k], r.z - c.z) < 2.4 && std.f32.abs(c.top - r.y) < 2.5 { return true }
+    }
+    false
+}

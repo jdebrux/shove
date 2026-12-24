@@ -1,0 +1,6 @@
+/// The rules of a race. The same code runs in a browser, on a server and in tests.
+/// It MUST NOT use a clock, the network, or any randomness but its own seed.
+Package {
+    name: "rules"
+    caps: []
+}
