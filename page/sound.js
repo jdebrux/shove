@@ -1,0 +1,18 @@
+// Sounds are made on the spot: a wave, the pitches it slides between, seconds and loudness.
+const SOUNDS = {
+  jump: ['triangle', 260, 620, 0.16, 0.12], swing: ['sine', 420, 160, 0.12, 0.1], hit: ['square', 210, 60, 0.2, 0.12], land: ['sine', 130, 55, 0.1, 0.2],
+  splash: ['sawtooth', 340, 50, 0.4, 0.07], save: ['triangle', 660, 880, 0.18, 0.08], tick: ['triangle', 390, 390, 0.14, 0.1], go: ['triangle', 520, 780, 0.35, 0.12],
+}
+let context
+export const sound = {
+  mute: false,
+  /** Browsers only allow sound after a click or key press. */
+  wake() { context ||= globalThis.AudioContext && new AudioContext(); context?.resume?.() },
+  play(name) {
+    if (!context || this.mute) return
+    const t = context.currentTime, wave = context.createOscillator(), volume = context.createGain(), [type, from, to, long, loud] = SOUNDS[name]
+    wave.type = type; wave.frequency.setValueAtTime(from, t); wave.frequency.exponentialRampToValueAtTime(to, t + long)
+    volume.gain.setValueAtTime(loud, t); volume.gain.exponentialRampToValueAtTime(0.001, t + long)
+    wave.connect(volume).connect(context.destination); wave.start(t); wave.stop(t + long)
+  },
+}

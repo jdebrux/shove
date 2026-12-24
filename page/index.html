@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shove!</title>
+<meta name="claude:search" content="A playable 3D obstacle race. Run as a gull with chips on its head against a crab, walrus, flamingo, frog and pufferfish. Shove them off the edge, jump a spinning striped bar and cross drifting rafts. Flat, crisp cartoon graphics with no outlines, in three places (pier, city rooftops, snowy mountains) and five colour schemes that mix freely. Also known as a party racer or obstacle course.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Rubik:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light;--ink:#241a3a;--cream:#fff4e2;--violet:#5b27e0;--yellow:#ffc93a;--edge:max(16px,env(safe-area-inset-left))}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;background:#16b4e6;color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+h1,h2,#pos,#big{font-family:"Lilita One",Rubik,sans-serif;font-weight:400;line-height:1.05;margin:0}
+.card{position:fixed;background:var(--cream);border:3px solid var(--ink);border-radius:18px;box-shadow:6px 6px 0 var(--ink);padding:22px 24px}
+#intro{left:var(--edge);bottom:max(20px,env(safe-area-inset-bottom));width:min(400px,calc(100% - 32px));max-height:calc(100% - 40px);overflow:auto}
+h1{font-size:clamp(32px,6vw,44px)}
+p{margin:8px 0 14px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0 0 18px;font-size:15px}
+dt{font-weight:600}dd{margin:0}
+button{font:400 20px/1 "Lilita One",Rubik,sans-serif;color:#fff;background:var(--violet);border:3px solid var(--ink);border-radius:14px;min-height:50px;padding:0 26px;cursor:pointer}
+button:hover{background:#7240f5}button:disabled{opacity:.6;cursor:wait}
+:focus-visible{outline:4px solid var(--yellow);outline-offset:2px}
+#hud{position:fixed;left:var(--edge);top:max(14px,env(safe-area-inset-top));display:flex;align-items:baseline;gap:14px;background:var(--ink);color:var(--cream);border-radius:14px;padding:8px 18px;pointer-events:none}
+#pos{font-size:36px;color:var(--yellow)}#clock{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+#big{position:fixed;inset:24% 0 auto;text-align:center;font-size:clamp(64px,14vw,132px);color:var(--cream);-webkit-text-stroke:8px var(--ink);paint-order:stroke fill;pointer-events:none}
+#end{left:50%;top:max(190px,18%);transform:translateX(-50%);text-align:center;width:min(380px,calc(100% - 32px))}#end h2{font-size:38px}
+details{position:fixed;right:max(16px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top));background:var(--cream);border:3px solid var(--ink);border-radius:14px;width:252px;font-size:15px}
+summary{cursor:pointer;padding:9px 16px;font-weight:600;min-height:44px}
+details:not([open]){width:auto}
+.set{padding:0 16px 14px;display:grid;gap:10px}
+.set label{display:grid;grid-template-columns:1fr auto;column-gap:8px}
+.set input[type=range]{grid-column:1/-1;width:100%;height:28px;margin:0;accent-color:var(--violet)}
+.set .tick{align-items:center;min-height:32px}.tick input{width:22px;height:22px;margin:0;accent-color:var(--violet)}
+#reset{font:600 15px Rubik,sans-serif;min-height:44px;background:none;color:var(--ink);border-width:2px}#reset:hover{background:#f1e2c8}
+#bar{position:fixed;left:50%;transform:translateX(-50%);top:max(14px,env(safe-area-inset-top));display:flex;gap:8px;max-width:calc(100% - 32px)}
+.seg{display:flex;background:var(--cream);border:3px solid var(--ink);border-radius:14px;overflow:hidden}
+#bar button{font:600 15px/1.1 Rubik,sans-serif;min-height:44px;padding:0 12px;white-space:nowrap;color:var(--ink);background:var(--cream)}
+.seg button{border:0;border-radius:0;border-left:2px solid var(--ink)}.seg button:first-child{border-left:0}
+#bar button:hover{background:#f1e2c8}#bar button[aria-pressed=true]{background:var(--ink);color:var(--cream)}
+.seg :focus-visible{outline-offset:-5px}
+@media(max-width:1240px){#bar{top:calc(max(14px,env(safe-area-inset-top)) + 62px);left:16px;right:16px;transform:none;max-width:none;flex-wrap:wrap}}
+@media(max-width:720px){#places{flex:1}#schemes{order:3;flex:1 0 100%}.seg button{flex:1}#bar button{padding:0 6px;font-size:13px}#bar #pause{padding:0 12px}}
+#stick{display:none;position:fixed;width:108px;height:108px;margin:-54px 0 0 -54px;border-radius:50%;border:4px solid var(--cream);background:#241a3a55;pointer-events:none}
+#stick i{position:absolute;inset:28px;border-radius:50%;background:var(--cream)}
+#touch{display:none;position:fixed;right:max(20px,env(safe-area-inset-right));bottom:max(26px,env(safe-area-inset-bottom));gap:14px;align-items:end}
+#touch button{width:86px;height:86px;padding:0;border-radius:50%;touch-action:none;user-select:none;-webkit-user-select:none}#t-shove{background:#d92b1c}
+@media(pointer:coarse){body.on #touch{display:flex}.keys{display:none}}
+@media(pointer:fine){.taps{display:none}}
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="The race, seen from behind your racer"></canvas>
+<div id="hud" hidden><span id="pos">1st</span><span><span id="clock">0.0</span> s</span></div>
+<div id="big" role="status"></div>
+<section id="intro" class="card">
+<h1>Shove!</h1>
+<p>Race five rivals to the finish. Shoving is allowed.</p>
+<dl class="keys"><dt>Move</dt><dd>WASD or arrow keys</dd><dt>Jump</dt><dd>Space</dd><dt>Shove</dt><dd>Click, E or Shift</dd><dt>Look</dt><dd>Drag with the mouse</dd><dt>Colours</dt><dd>1 to 5</dd><dt>Place</dt><dd>T</dd><dt>Freeze</dt><dd>P, to compare</dd><dt>Stuck?</dt><dd>R goes back to the last save point</dd></dl>
+<dl class="taps"><dt>Move</dt><dd>Drag on the left side</dd><dt>Look</dt><dd>Drag on the right side</dd><dt>Jump, shove</dt><dd>Buttons, bottom right</dd></dl>
+<button id="play" disabled>Race</button> <span id="load">Loading…</span>
+</section>
+<section id="end" class="card" hidden><h2 id="place"></h2><p id="sum"></p><button id="again">Race again</button></section>
+<details id="panel"><summary>Camera and feel</summary><div class="set">
+<label>Distance <output id="dist-v"></output><input id="dist" type="range" min="3" max="14" step="0.2"></label>
+<label>Height <output id="high-v"></output><input id="high" type="range" min="0.8" max="10" step="0.2"></label>
+<label>Width of view <output id="wide-v"></output><input id="wide" type="range" min="45" max="95" step="1"></label>
+<label class="tick">Swing low on jumps <input id="swing" type="checkbox"></label>
+<label class="tick">Mute <input id="mute" type="checkbox"></label>
+<button id="reset">Reset camera</button></div></details>
+<nav id="bar"><div id="places" class="seg" role="group" aria-label="Place"></div><div id="schemes" class="seg" role="group" aria-label="Colours"></div><button id="pause" aria-pressed="false" hidden>Freeze</button></nav>
+<div id="stick"><i></i></div>
+<div id="touch"><button id="t-shove">Shove</button><button id="t-jump">Jump</button></div>
+<script>
+for (const n of ['error', 'unhandledrejection']) addEventListener(n, () => { const l = document.getElementById('load'); if (l) l.textContent = 'The game could not start in this browser.' })
+new MutationObserver(() => document.body.classList.toggle('on', document.getElementById('intro').hidden)).observe(document.getElementById('intro'), { attributes: true })
+</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<script type="module" src="play.js"></script>
+</body>
+</html>
