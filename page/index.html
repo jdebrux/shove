@@ -34,7 +34,9 @@ details:not([open]){width:auto}
 .set label{display:grid;grid-template-columns:1fr auto;column-gap:8px}
 .set input[type=range]{grid-column:1/-1;width:100%;height:28px;margin:0;accent-color:var(--violet)}
 .set .tick{align-items:center;min-height:32px}.tick input{width:22px;height:22px;margin:0;accent-color:var(--violet)}
-#reset{font:600 15px Rubik,sans-serif;min-height:44px;background:none;color:var(--ink);border-width:2px}#reset:hover{background:#f1e2c8}
+#reset,.quiet{font:600 15px Rubik,sans-serif;min-height:44px;background:none;color:var(--ink);border-width:2px}#reset:hover,.quiet:hover{background:#f1e2c8}
+.pair{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+#courses{margin:0 0 16px;flex-wrap:wrap}#courses button{font:600 16px/1.1 Rubik,sans-serif;min-height:48px;padding:0 10px;flex:1 1 40%;color:var(--ink);background:var(--cream)}#courses button:hover{background:#f1e2c8}#courses button[aria-pressed=true]{background:var(--violet);color:var(--cream)}
 #bar{position:fixed;left:50%;transform:translateX(-50%);top:max(14px,env(safe-area-inset-top));display:flex;gap:8px;max-width:calc(100% - 32px)}
 .seg{display:flex;background:var(--cream);border:3px solid var(--ink);border-radius:14px;overflow:hidden}
 #bar button{font:600 15px/1.1 Rubik,sans-serif;min-height:44px;padding:0 12px;white-space:nowrap;color:var(--ink);background:var(--cream)}
@@ -42,7 +44,9 @@ details:not([open]){width:auto}
 #bar button:hover{background:#f1e2c8}#bar button[aria-pressed=true]{background:var(--ink);color:var(--cream)}
 .seg :focus-visible{outline-offset:-5px}
 @media(max-width:1240px){#bar{top:calc(max(14px,env(safe-area-inset-top)) + 62px);left:16px;right:16px;transform:none;max-width:none;flex-wrap:wrap}}
-@media(max-width:720px){#places{flex:1}#schemes{order:3;flex:1 0 100%}.seg button{flex:1}#bar button{padding:0 6px;font-size:13px}#bar #pause{padding:0 12px}}
+@media(max-width:720px){#places{flex:1}#schemes{order:3;flex:1 0 100%}.seg button{flex:1}#bar button{padding:0 6px;font-size:13px}#bar #pause,#bar #menu{padding:0 10px}}
+@media(max-width:720px),(pointer:coarse){body.on #bar{left:auto;right:16px}body.on #bar .seg{display:none}}
+@media(max-height:560px) and (min-width:600px){#bar{left:calc(var(--edge) + 338px)}#intro{width:320px}#intro p{display:none}#courses{margin:12px 0}#intro dl{margin-bottom:12px}#intro.card{padding:16px 24px}}
 #stick{display:none;position:fixed;width:108px;height:108px;margin:-54px 0 0 -54px;border-radius:50%;border:4px solid var(--cream);background:#241a3a55;pointer-events:none}
 #stick i{position:absolute;inset:28px;border-radius:50%;background:var(--cream)}
 #touch{display:none;position:fixed;right:max(20px,env(safe-area-inset-right));bottom:max(26px,env(safe-area-inset-bottom));gap:14px;align-items:end}
@@ -58,11 +62,12 @@ details:not([open]){width:auto}
 <section id="intro" class="card">
 <h1>Shove!</h1>
 <p>Race five rivals to the finish. Shoving is allowed.</p>
-<dl class="keys"><dt>Move</dt><dd>WASD or arrow keys</dd><dt>Jump</dt><dd>Space</dd><dt>Shove</dt><dd>Click, E or Shift</dd><dt>Look</dt><dd>Drag with the mouse</dd><dt>Colours</dt><dd>1 to 5</dd><dt>Place</dt><dd>T</dd><dt>Freeze</dt><dd>P, to compare</dd><dt>Stuck?</dt><dd>R goes back to the last save point</dd></dl>
+<div id="courses" class="seg" role="group" aria-label="Course"></div>
+<dl class="keys"><dt>Move</dt><dd>WASD or arrow keys</dd><dt>Jump</dt><dd>Space</dd><dt>Shove</dt><dd>Click, E or Shift</dd><dt>Look</dt><dd>Drag with the mouse</dd><dt>Colours</dt><dd>1 to 5</dd><dt>Place</dt><dd>T</dd><dt>Freeze, menu</dt><dd>P, Esc</dd><dt>Stuck?</dt><dd>R goes back to the last save point</dd></dl>
 <dl class="taps"><dt>Move</dt><dd>Drag on the left side</dd><dt>Look</dt><dd>Drag on the right side</dd><dt>Jump, shove</dt><dd>Buttons, bottom right</dd></dl>
 <button id="play" disabled>Race</button> <span id="load">Loading…</span>
 </section>
-<section id="end" class="card" hidden><h2 id="place"></h2><p id="sum"></p><button id="again">Race again</button></section>
+<section id="end" class="card" hidden><h2 id="place"></h2><p id="sum"></p><div class="pair"><button id="again">Race again</button><button id="change" class="quiet">Change course</button></div></section>
 <details id="panel"><summary>Camera and feel</summary><div class="set">
 <label>Distance <output id="dist-v"></output><input id="dist" type="range" min="3" max="14" step="0.2"></label>
 <label>Height <output id="high-v"></output><input id="high" type="range" min="0.8" max="10" step="0.2"></label>
@@ -70,7 +75,7 @@ details:not([open]){width:auto}
 <label class="tick">Swing low on jumps <input id="swing" type="checkbox"></label>
 <label class="tick">Mute <input id="mute" type="checkbox"></label>
 <button id="reset">Reset camera</button></div></details>
-<nav id="bar"><div id="places" class="seg" role="group" aria-label="Place"></div><div id="schemes" class="seg" role="group" aria-label="Colours"></div><button id="pause" aria-pressed="false" hidden>Freeze</button></nav>
+<nav id="bar"><div id="places" class="seg" role="group" aria-label="Place"></div><div id="schemes" class="seg" role="group" aria-label="Colours"></div><button id="pause" aria-pressed="false" hidden>Freeze</button><button id="menu" hidden>Menu</button></nav>
 <div id="stick"><i></i></div>
 <div id="touch"><button id="t-shove">Shove</button><button id="t-jump">Jump</button></div>
 <script>

@@ -37,8 +37,8 @@ export class Screen {
     this.resize(lens)
   }
 
-  /** `x` and `z` are where shadows matter most. */
-  draw(lens, x, z, time) {
+  /** `x` and `z` are where shadows matter most. `me` is the player, who is kept in view. */
+  draw(lens, x, z, me, time) {
     const { gl, scene, sun, shade, a, x: X, y: Y } = this, L = U.L.value
     // The shadow camera moves in whole pixels, or shadow edges would crawl.
     a.set(x, 0, z); X.set(0, 1, 0).cross(L).normalize(); Y.copy(L).cross(X)
@@ -46,7 +46,7 @@ export class Screen {
     a.addScaledVector(X, Math.round(u / w) * w - u).addScaledVector(Y, Math.round(v / h) * h - v)
     sun.position.copy(a).addScaledVector(L, 70); sun.lookAt(a); sun.updateMatrixWorld()
     U.uSM.value.multiplyMatrices(sun.projectionMatrix, sun.matrixWorldInverse)
-    lens.updateMatrixWorld(); U.eye.value.copy(lens.position); U.uInv.value.multiplyMatrices(lens.projectionMatrix, lens.matrixWorldInverse).invert(); U.uT.value = time
+    lens.updateMatrixWorld(); U.eye.value.copy(lens.position); me ? U.uMe.value.set(me.x, me.y + 0.95, me.z) : U.uMe.value.copy(lens.position).setY(-9999); U.uInv.value.multiplyMatrices(lens.projectionMatrix, lens.matrixWorldInverse).invert(); U.uT.value = time
     U.tS.value = null; scene.overrideMaterial = this.depth; gl.setRenderTarget(shade); gl.render(scene, sun)
     scene.overrideMaterial = null; U.tS.value = shade.depthTexture; gl.setRenderTarget(null); gl.render(scene, lens)
   }

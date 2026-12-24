@@ -25,7 +25,7 @@ export const SCHEMES = [
 export const TOKENS = Object.keys(BASE), COUNT = TOKENS.length
 const rgb = h => new T.Vector3(...[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)), col = () => ({ value: new T.Vector3() }), num = v => ({ value: v })
 
-export const U = { uP: { value: TOKENS.map(k => rgb(BASE[k])) }, eye: col(), L: col(), uShade: col(), uDeep: col(), uWarm: col(), uRim: col(), uHaze: col(), uS0: col(), uS1: col(), uS2: col(), uDisc: col(), uMix: num(0), uHi: num(0), uHazeK: num(0), uGlow: num(0), uRings: num(0), uStars: num(0), uRound: num(0), uT: num(0), uPx: num(1), tS: num(null), uSM: num(new T.Matrix4()), uTexel: num(1 / 4096), uInv: num(new T.Matrix4()) }
+export const U = { uMe: col(), uP: { value: TOKENS.map(k => rgb(BASE[k])) }, eye: col(), L: col(), uShade: col(), uDeep: col(), uWarm: col(), uRim: col(), uHaze: col(), uS0: col(), uS1: col(), uS2: col(), uDisc: col(), uMix: num(0), uHi: num(0), uHazeK: num(0), uGlow: num(0), uRings: num(0), uStars: num(0), uRound: num(0), uT: num(0), uPx: num(1), tS: num(null), uSM: num(new T.Matrix4()), uTexel: num(1 / 4096), uInv: num(new T.Matrix4()) }
 export function applyScheme(l) {
   const p = { ...BASE, ...l.pal }; TOKENS.forEach((k, i) => U.uP.value[i].copy(rgb(p[k])))
   for (const [u, v] of [['uShade', l.shade], ['uDeep', l.deep], ['uWarm', l.warm], ['uRim', l.rim], ['uHaze', l.haze], ['uS0', l.sky[0]], ['uS1', l.sky[1]], ['uS2', l.sky[2]], ['uDisc', l.disc || '#ffffff']]) U[u].value.copy(rgb(v))
@@ -33,7 +33,7 @@ export function applyScheme(l) {
   U.L.value.set(...l.light).normalize()
 }
 
-const HEAD = 'uniform vec3 eye, L, uShade, uDeep, uWarm, uRim, uHaze, uS0, uS1, uS2, uDisc; uniform float uMix, uHi, uHazeK, uGlow, uRings, uStars, uRound, uT, uPx, uTexel;\n'
+const HEAD = 'uniform vec3 eye, uMe, L, uShade, uDeep, uWarm, uRim, uHaze, uS0, uS1, uS2, uDisc; uniform float uMix, uHi, uHazeK, uGlow, uRings, uStars, uRound, uT, uPx, uTexel;\n'
 // Pattern edges fade over exactly one pixel, because multisampling only smooths the edges of shapes.
 const LIB = `
 float st(float e, float x){ float w = max(fwidth(x), 1e-5)*.75; return smoothstep(e - w, e + w, x); }
@@ -49,7 +49,9 @@ const KIND = {
   tiles: 'vec2 b = q/2.4, i = floor(b); float f = 1. - smoothstep(.12, .5, max(fwidth(b.x), fwidth(b.y))); c *= 1. + (h1(i.x + i.y*17.) - .5)*.12*f; c = mix(c, c*.62, max(ln(b.x, .009), ln(b.y, .009))*.8);',
   check: 'float a = sq(q.x/ks*.5), b = sq(q.y/ks*.5); c = mix(c, kb, a*(1. - b) + b*(1. - a));',
   stripe: 'c = mix(c, kb, sq(q.x/ks));',
-  chev: 'c = mix(c, kb, sq((q.y - abs(q.x - ks)*.7)/2.1));',
+  // Arrows point uphill, whichever way the ramp runs.
+  'chev-z': 'c = mix(c, kb, sq((q.y - abs(q.x - ks)*.7)/2.1));', 'chev+z': 'c = mix(c, kb, sq((q.y + abs(q.x - ks)*.7)/2.1));',
+  'chev-x': 'c = mix(c, kb, sq((q.x - abs(q.y - ks)*.7)/2.1));', 'chev+x': 'c = mix(c, kb, sq((q.x + abs(q.y - ks)*.7)/2.1));',
   twist: 'c = mix(c, kb, sq(vuv.x + vuv.y*ks));',
   gore: 'c = mix(c, kb, sq(vuv.x*ks));',
   wave: 'c = mix(c, kb, sq(vuv.x/1.15 + .22*sin(vuv.y*1.25)));',
@@ -59,6 +61,10 @@ const KIND = {
 }
 const VERT = `in float ta, tb, ts; uniform vec3 uP[${COUNT}]; uniform mat4 uSM; out vec3 wp, wn, sc; out vec2 vuv; flat out vec3 ka, kb, uP2; flat out float ks;
 void main(){ vec4 w = modelMatrix*vec4(position, 1.); wp = w.xyz; wn = mat3(modelMatrix)*normal; vuv = uv; ks = ts; ka = uP[int(ta + .5)]; kb = uP[int(tb + .5)]; uP2 = uP[${TOKENS.indexOf('foam')}]; vec4 s = uSM*vec4(w.xyz + normalize(wn)*.05, 1.); sc = s.xyz*.5 + .5; gl_Position = projectionMatrix*viewMatrix*w; }`
+// A round window through anything glossy that comes between the camera and the player, which means rivals.
+const WINDOW = `
+  vec3 pm = uMe - eye; float t = clamp(dot(wp - eye, pm)/dot(pm, pm), 0., 1.), r = length(wp - eye - pm*t) - .15 - .8*t;
+  col.a = max(clamp(r/max(fwidth(r), 1e-4) + .5, 0., 1.), clamp((t - .8)/max(fwidth(t), 1e-5) + .5, 0., 1.)); if (col.a <= 0.) discard;`
 // More shadow samples give a rounder shadow edge. Phones get fewer.
 const TAPS = matchMedia('(pointer: coarse)').matches ? 3 : 5
 const FRAG = (kind, o) => `${HEAD}uniform highp sampler2DShadow tS; in vec3 wp, wn, sc; in vec2 vuv; flat in vec3 ka, kb, uP2; flat in float ks; out vec4 col;${LIB}
@@ -70,10 +76,10 @@ void main(){
   float lit = min(term, sh); c = mix(mix(c*uShade, uDeep, uMix), mix(c, uWarm, smoothstep(-w, w, nl - .6)*lit*uHi), lit);
   ${o.gloss ? 'float fr = 1. - max(dot(n, v), 0.), a = max(fwidth(fr), .004); c = mix(c, mix(raw, uRim, .6), smoothstep(-a, a, fr - .66)*(1. - lit)*.75);' : ''}
   c = mix(c, raw, glow*uGlow);`}
-  c = mix(c, uHaze, (1. - exp(-max(length(eye - wp) - 30., 0.)/210.))*uHazeK*(1. - glow*uGlow*.6)${o.air ? '*.3' : ''}); col = vec4(c, 1.); }`
+  c = mix(c, uHaze, (1. - exp(-max(length(eye - wp) - 30., 0.)/210.))*uHazeK*(1. - glow*uGlow*.6)${o.air ? '*.3' : ''}); col = vec4(c, 1.);${o.gloss ? WINDOW : ''} }`
 const cache = {}
 export function material(kind, o) {
-  const k = kind + JSON.stringify(o); return cache[k] ||= new T.ShaderMaterial({ glslVersion: T.GLSL3, uniforms: U, vertexShader: VERT, fragmentShader: FRAG(kind, o), side: o.both ? T.DoubleSide : T.FrontSide })
+  const k = kind + JSON.stringify(o); return cache[k] ||= new T.ShaderMaterial({ glslVersion: T.GLSL3, uniforms: U, vertexShader: VERT, fragmentShader: FRAG(kind, o), side: o.both ? T.DoubleSide : T.FrontSide, alphaToCoverage: !!o.gloss })
 }
 export const skyMat = new T.ShaderMaterial({ glslVersion: T.GLSL3, uniforms: U, depthTest: false, depthWrite: false, vertexShader: 'uniform mat4 uInv; out vec3 dir; void main(){ vec4 a = uInv*vec4(position.xy, 1., 1.), b = uInv*vec4(position.xy, -1., 1.); dir = a.xyz/a.w - b.xyz/b.w; gl_Position = vec4(position.xy, 1., 1.); }', fragmentShader: `${HEAD}in vec3 dir; out vec4 col;${LIB}
 void main(){ vec3 d = normalize(dir), c; float a = acos(clamp(dot(d, normalize(vec3(-.42, .1 + uStars*.34, -1.))), -1., 1.));

@@ -5,36 +5,52 @@ import { Chase } from './camera.js'
 import { Screen } from './draw.js'
 import { Controls } from './controls.js'
 import { sound } from './sound.js'
+import { buildCast } from './cast.js'
+import { M, kit } from './kit.js'
 import { buildWorld, PLACES } from './world.js'
 import { SCHEMES, applyScheme } from './looks.js'
 
 const $ = id => document.getElementById(id), ME = 0, RACERS = 6
-const phone = matchMedia('(pointer: coarse)').matches, plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const phone = matchMedia('(pointer: coarse)').matches, detail = phone ? 0.7 : 1, plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const place = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th')
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 
 const screen = new Screen($('view')), chase = new Chase(), poses = Array.from({ length: RACERS }, (_, n) => new Pose(n))
-let race, open, playing = false, paused = false, time = 0, bank = 0, last = 0
+let race, playing = false, paused = false, time = 0, bank = 0, last = 0
 
-// Place and colours are chosen separately. Each place is built when first visited.
-const views = {}, pick = { place: 'pier', scheme: 'day' }
-let view
+const cast = buildCast(detail); screen.scene.add(cast.root)
+
+// The course, the place it is set in, and the colours are all chosen separately.
+const courses = new Map(), worlds = new Map(), pick = { course: '', place: '', scheme: '' }
+let load, course, view, trips = 0
+/** Colours and place fall back to the first of each, because a level can name ones this page does not have. */
 function choose(next) {
   Object.assign(pick, next)
-  if (!PLACES.some(p => p.id === pick.place)) pick.place = 'pier'
+  if (!PLACES.some(p => p.id === pick.place)) pick.place = PLACES[0].id
   const scheme = SCHEMES.find(s => s.id === pick.scheme) || SCHEMES[0]; pick.scheme = scheme.id
-  if (!views[pick.place]) { views[pick.place] = buildWorld(phone ? 0.7 : 1, pick.place); screen.scene.add(views[pick.place].root) }
-  view = views[pick.place]
-  for (const v of Object.values(views)) v.root.visible = v === view
-  applyScheme(scheme)
-  for (const k of ['place', 'scheme']) document.querySelectorAll(`[data-${k}]`).forEach(b => b.setAttribute('aria-pressed', b.dataset[k] === pick[k]))
+  const key = pick.course + '/' + pick.place; view = worlds.get(key) ?? buildWorld(detail, course.level, pick.place)
+  // The last few worlds are kept, so switching back is instant.
+  worlds.delete(key); worlds.set(key, view); screen.scene.add(view.root)
+  for (const [k, w] of worlds) { w.root.visible = w === view; if (worlds.size > 4 && w !== view) { w.dispose(); worlds.delete(k) } }
+  chase.lens.far = view.reach; chase.sea = course.level.sea; applyScheme(scheme)
+  for (const k of ['course', 'place', 'scheme']) document.querySelectorAll(`[data-${k}]`).forEach(b => b.setAttribute('aria-pressed', b.dataset[k] === pick[k]))
   try { localStorage.pierPick = JSON.stringify(pick) } catch {}
 }
 const visit = id => choose({ place: id, scheme: PLACES.find(p => p.id === id).scheme })
+/** Moves everyone to another course, in the place and colours it was made for unless `as` says otherwise. */
+async function travel(id, as = {}) {
+  const trip = ++trips
+  if (!courses.has(id)) courses.set(id, await load(id + '.json'))
+  // Another course was picked while this one loaded.
+  if (trip !== trips) return
+  course = courses.get(id); choose({ course: id, place: course.level.place, scheme: course.level.colours, ...as }); demo()
+  try { history.replaceState(null, '', '#' + id) } catch {}
+}
 
 // Puffs of dust and spray.
 const puffs = Array.from({ length: 40 }, () => ({ left: 0 }))
 let nextPuff = 0
+const dust = (() => { const k = kit(detail), all = puffs.map(() => { const g = k.group(k.root); k.put(g, k.ball(0.3, 18), M('cream', 'plain', { air: 1 })); return g }); k.bake(all); screen.scene.add(k.root); return all })()
 function puff(x, y, z, many, speed, size) {
   for (; many > 0; many--) Object.assign(puffs[nextPuff = (nextPuff + 1) % puffs.length], { left: 1, x, y, z, vx: (Math.random() - 0.5) * speed * 2, vy: Math.random() * speed, vz: (Math.random() - 0.5) * speed * 2, size: size * (0.6 + Math.random() * 0.8) })
 }
@@ -48,7 +64,7 @@ function hear({ cue, who, x, y, z, force }) {
   const mine = who === ME, me = race.racers[ME], near = Math.hypot(x - me.x, z - me.z) < 14
   if (cue === CUE.JUMPED) { puff(x, y + 0.1, z, 3, 1.4, 0.7); if (mine) sound.play('jump') }
   if (cue === CUE.LANDED) { poses[who].squash = force; if (force > 0.4) { puff(x, y + 0.1, z, 4, 1.8, 0.8); if (mine) sound.play('land') } }
-  if (cue === CUE.SPLASHED) { puff(x, -5.6, z, 9, 6, 1.6); if (near) sound.play('splash') }
+  if (cue === CUE.SPLASHED) { puff(x, course.level.sea - 0.2, z, 9, 6, 1.6); if (near) sound.play('splash') }
   if (cue === CUE.KNOCKED) { puff(x, y + 1, z, 5, 3, 1); if (near) sound.play('hit') }
   if (cue === CUE.SWUNG && mine) sound.play('swing')
   if (cue === CUE.SAVED && mine) sound.play('save')
@@ -58,16 +74,19 @@ function hear({ cue, who, x, y, z, force }) {
 // Race flow.
 function begin(people) {
   race?.close()
-  race = open({ seed: seed(), people, total: RACERS })
-  chase.cut(race.racers[ME].face); bank = 0
+  race = course.start({ seed: seed(), people, total: RACERS })
+  const me = race.racers[ME]; chase.cut(me.face, me.y); bank = 0
 }
-/** Rivals race each other behind the title. */
-function demo() { playing = false; begin(0); while (race.countdown > 0) race.step() }
+/** Back to the title, with rivals racing each other behind it. */
+function demo() {
+  playing = false; if (paused) pause(); begin(0); while (race.countdown > 0) race.step()
+  $('intro').hidden = false; $('end').hidden = $('hud').hidden = $('pause').hidden = $('menu').hidden = true; $('big').textContent = ''
+}
 function start() {
-  sound.wake(); begin(1); playing = true; if (paused) pause()
-  $('intro').hidden = $('end').hidden = true; $('hud').hidden = $('pause').hidden = false; $('view').focus()
+  sound.wake(); if (paused) pause(); begin(1); playing = true
+  $('intro').hidden = $('end').hidden = true; $('hud').hidden = $('pause').hidden = $('menu').hidden = false; $('view').focus()
 }
-function pause() { if (!playing) return; paused = !paused; $('pause').textContent = paused ? 'Play on' : 'Freeze'; $('pause').setAttribute('aria-pressed', paused) }
+function pause() { if (!playing && !paused) return; paused = !paused; $('pause').textContent = paused ? 'Play on' : 'Freeze'; $('pause').setAttribute('aria-pressed', paused) }
 const order = () => [...race.racers].sort((a, b) => (a.finish || 1e6) - (b.finish || 1e6) || b.along - a.along)
 function finish(me) {
   $('end').hidden = false; $('place').textContent = `You came ${place(order().indexOf(me) + 1)}`
@@ -81,6 +100,7 @@ const controls = new Controls($('view'), {
     if (n) choose({ scheme: SCHEMES[n[1] - 1].id })
     else if (code === 'KeyT') visit(PLACES[(PLACES.findIndex(p => p.id === pick.place) + 1) % PLACES.length].id)
     else if (code === 'KeyP') pause()
+    else if (code === 'Escape' && playing) demo()
     else if (code === 'KeyM') mute(!sound.mute)
     else return false
     return true
@@ -96,13 +116,18 @@ function step() {
 }
 
 function draw(t) {
-  view.bar.rotation.set(0, turning(race.spinners[0], t), Math.PI / 2)
-  view.cart.position.x = between(race.rollers[0], t); view.cart.rotation.z = -view.cart.position.x / 0.72
-  view.rafts.forEach((g, i) => g.position.x = between(race.rafts[i], t))
-  poses.forEach((p, i) => p.apply(view.racers[i], !chase.set.swing))
-  puffs.forEach((p, i) => { const o = view.puffs[i]; o.visible = p.left > 0; if (o.visible) { o.position.set(p.x, p.y, p.z); o.scale.setScalar(Math.max(0.01, p.size * Math.sin(p.left * Math.PI * 0.85 + 0.3))) } })
+  const { rollers, rafts } = course.level
+  view.spinners.forEach((g, i) => g.rotation.set(0, turning(race.spinners[i], t), Math.PI / 2))
+  view.rollers.forEach((g, i) => { g.position.x = between(race.rollers[i], t); g.rotation.z = -g.position.x / rollers[i].radius })
+  view.rafts.forEach((g, i) => { const d = between(race.rafts[i], t), r = rafts[i]; g.position.x = r.x + (r.turned ? 0 : d); g.position.z = r.z + (r.turned ? d : 0) })
+  poses.forEach((p, i) => {
+    const g = cast.racers[i]; p.apply(g, !chase.set.swing)
+    // A rival right in front of the camera would hide everything else.
+    if (i !== ME && g.position.distanceTo(chase.lens.position) < 2.4) g.visible = false
+  })
+  puffs.forEach((p, i) => { const o = dust[i]; o.visible = p.left > 0; if (o.visible) { o.position.set(p.x, p.y, p.z); o.scale.setScalar(Math.max(0.01, p.size * Math.sin(p.left * Math.PI * 0.85 + 0.3))) } })
   const me = poses[ME].at
-  screen.draw(chase.lens, me.x + Math.sin(chase.yaw) * 15, me.z + Math.cos(chase.yaw) * 15, time)
+  screen.draw(chase.lens, me.x + Math.sin(chase.yaw) * 15, me.z + Math.cos(chase.yaw) * 15, playing && me, time)
 }
 
 function banner(me) {
@@ -137,17 +162,19 @@ $('mute').onchange = e => mute(e.target.checked)
 $('reset').onclick = () => { chase.restore(); showSettings() }
 $('play').onclick = $('again').onclick = start
 $('pause').onclick = () => { pause(); $('view').focus() }
-for (const [id, k, list, go] of [['places', 'place', PLACES, visit], ['schemes', 'scheme', SCHEMES, s => choose({ scheme: s })]]) {
-  $(id).replaceChildren(...list.map(l => { const b = document.createElement('button'); b.dataset[k] = l.id; b.textContent = l.name; b.onclick = () => { go(l.id); $('view').focus() }; return b }))
-}
+$('menu').onclick = $('change').onclick = demo
+const buttons = (id, k, list, go) => $(id).replaceChildren(...list.map(l => { const b = document.createElement('button'); b.dataset[k] = l.id; b.textContent = l.name; b.onclick = () => go(l.id); return b }))
+buttons('places', 'place', PLACES, id => { visit(id); $('view').focus() }); buttons('schemes', 'scheme', SCHEMES, id => { choose({ scheme: id }); $('view').focus() })
 
+const [rules, list] = await Promise.all([loadRules('race.wasm'), fetch('levels.json').then(r => r.json())])
+load = rules; buttons('courses', 'course', list, id => travel(id))
 let saved = {}
 try { saved = JSON.parse(localStorage.pierPick || '{}') } catch {}
-choose(saved); showSettings(); screen.resize(chase.lens)
-addEventListener('resize', () => screen.resize(chase.lens))
-open = await loadRules('race.wasm', 'pier.json')
-demo()
+const known = id => list.some(l => l.id === id), linked = decodeURIComponent(location.hash.slice(1)), first = known(linked) ? linked : known(saved.course) ? saved.course : list[0].id
+await travel(first, saved.course === first ? { place: saved.place, scheme: saved.scheme } : {})
+addEventListener('hashchange', () => { const id = decodeURIComponent(location.hash.slice(1)); if (known(id) && id !== pick.course) travel(id) })
+showSettings(); screen.resize(chase.lens); addEventListener('resize', () => screen.resize(chase.lens))
 requestAnimationFrame(t => { last = t; frame(t); $('load').remove(); $('play').disabled = false })
 
 // For tests, and for poking at a race from the browser console.
-globalThis.shove = { get race() { return race }, get paused() { return paused }, pick, screen, chase, poses, start, choose, visit }
+globalThis.shove = { get race() { return race }, get course() { return course }, get view() { return view }, get paused() { return paused }, pick, travel, screen, chase, poses, start, choose, visit }

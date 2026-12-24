@@ -7,7 +7,9 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 const DEFAULT = { dist: 5.6, high: 2.2, wide: 66, swing: !calm }
 
 export class Chase {
+  /** `sea` is the height of the water. The camera stays above it. */
   constructor() {
+    this.sea = 0
     this.set = { ...DEFAULT }
     try { Object.assign(this.set, JSON.parse(localStorage.pierCam || '{}')) } catch {}
     this.lens = new T.PerspectiveCamera(66, 1.6, 0.2, 700); this.look = new T.Vector3(); this.cut(Math.PI)
@@ -15,7 +17,7 @@ export class Chase {
   save() { try { localStorage.pierCam = JSON.stringify(this.set) } catch {} }
   restore() { Object.assign(this.set, DEFAULT); this.save() }
   /** Snaps behind a racer who faces `yaw`. */
-  cut(yaw) { Object.assign(this, { yaw, spin: 0, y: 0, air: 0, roll: 0, kick: 0 }) }
+  cut(yaw, y = 0) { Object.assign(this, { yaw, y, spin: 0, air: 0, roll: 0, kick: 0 }) }
   get heading() { return this.yaw + this.spin }
 
   follow(r, pose, race, dt, dragging) {
@@ -24,9 +26,9 @@ export class Chase {
     if (!dragging) this.spin *= 1 - ease(0.8, dt)
     const up = r.on || r.out > 0 ? 0 : 1, fx = Math.sin(this.heading), fz = Math.cos(this.heading)
     this.air += (up - this.air) * ease(up ? 3 : 6, dt)
-    this.y += (Math.max(p.y, -3) - this.y) * ease(set.swing ? (up ? 2.6 : 9) : 7, dt)
+    this.y += (Math.max(p.y, this.sea + 2.4) - this.y) * ease(set.swing ? (up ? 2.6 : 9) : 7, dt)
     const far = set.dist + (set.swing ? speed * 0.07 : 0), x = p.x - fx * far, z = p.z - fz * far
-    lens.position.set(x, Math.max(this.y + set.high - (set.swing ? this.air * 1.5 : 0), Math.max(race.floor(x, z), -5.2) + 0.45), z)
+    lens.position.set(x, Math.max(this.y + set.high - (set.swing ? this.air * 1.5 : 0), Math.max(race.floor(x, z), this.sea + 0.2) + 0.45), z)
     look.set(p.x + fx * 3.2, this.y + (p.y - this.y) * 0.7 + 1.35, p.z + fz * 3.2); lens.lookAt(look)
     this.roll += ((set.swing ? pose.tilt * 0.16 : 0) - this.roll) * ease(5, dt); lens.rotateZ(this.roll)
     this.kick += ((set.swing ? clamp(speed / 9, 0, 1.3) * 5 : 0) - this.kick) * ease(4, dt)
