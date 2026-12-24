@@ -36,6 +36,17 @@ pub fn race_step(handle: u64) {
     w.step()
 }
 
+/// Writes the level as the rules understood it, as JSON, and returns its length.
+/// If `out` is too short nothing is written, and the length says how much room it needs.
+@export("race_level")
+pub fn race_level(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return 0 }
+    defer { std.hot.box_put<rules.World>(handle, move w) }
+    let text = std.json.encode<rules.Level>(w.level)
+    if text.len() <= out.len() { for i in 0..text.len() { out[i] = text.byte(i) } }
+    text.len().to_u32()
+}
+
 /// The height of the ground, for keeping the camera out of it.
 @export("race_floor")
 pub fn race_floor(handle: u64, x: f32, z: f32) -> f32 {
@@ -60,13 +71,13 @@ pub fn race_read(handle: u64, mut out: [f32]) -> u32 {
     let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return 0 }
     defer { std.hot.box_put<rules.World>(handle, move w) }
     let at: u64 = 0
-    for v in [w.tick, w.clock, w.countdown, w.racers.len().to_u32(), w.raft_x.len().to_u32(), w.spin.len().to_u32(), w.roll_x.len().to_u32(), w.events.len().to_u32()] { put(mut out, mut at, v.to_f32()) }
+    for v in [w.tick, w.clock, w.countdown, w.racers.len().to_u32(), w.raft_d.len().to_u32(), w.spin.len().to_u32(), w.roll_d.len().to_u32(), w.events.len().to_u32()] { put(mut out, mut at, v.to_f32()) }
     for r in w.racers {
         for v in [r.x, r.y, r.z, r.vx, r.vy, r.vz, r.face, flag(r.on), r.stun, r.safe, r.out, r.swing, r.along, r.finish.to_f32() * rules.DT, r.falls.to_f32(), r.shoves.to_f32()] { put(mut out, mut at, v) }
     }
-    for v in w.raft_x { put(mut out, mut at, v) }
+    for v in w.raft_d { put(mut out, mut at, v) }
     for v in w.spin { put(mut out, mut at, v) }
-    for v in w.roll_x { put(mut out, mut at, v) }
+    for v in w.roll_d { put(mut out, mut at, v) }
     for e in w.events { for v in [e.cue.to_f32(), e.who.to_f32(), e.x, e.y, e.z, e.force] { put(mut out, mut at, v) } }
     at.to_u32()
 }

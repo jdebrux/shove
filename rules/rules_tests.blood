@@ -134,3 +134,111 @@ test "going back returns a racer to their save point" {
     w.step()
     assert std.f32.abs(w.racers[0].z) < 3.0 && w.racers[0].falls == 0 && !w.racers[0].wish.back
 }
+
+/// One flat floor, 60 m across, with `more` on it.
+priv fn yard(more: str) -> Level fails { BadLevel } {
+    Level.load(raw("{\"name\":\"Yard\",\"sea\":-5,\"finish\":1,\"blocks\":[{\"x0\":-30,\"x1\":30,\"z0\":-30,\"z1\":30,\"y\":0}],\"route\":[{\"x\":0,\"z\":20,\"save\":true},{\"x\":0,\"z\":-20}],${more}}"))?
+}
+
+/// One person at a spot in a yard, with the countdown already over.
+priv fn alone(more: str, x: f32, z: f32) -> World fails { BadLevel } {
+    let w = World.new(yard(more)?, 1, 1, 1)
+    for _ in 0..COUNTDOWN { w.step() }
+    w.racers[0].x = x
+    w.racers[0].z = z
+    w.racers[0].y = w.floor(x, z).y
+    move w
+}
+
+/// Runs one way for a while.
+priv fn run(mut w: World, x: f32, z: f32, ticks: u32) { for _ in 0..ticks { w.racers[0].wish = Wish { x, z }; w.step() } }
+
+test "a level written back out is the same level" {
+    let first = std.json.encode<Level>(yard("\"posts\":[{\"x\":3,\"z\":4,\"radius\":1.1,\"top\":2,\"look\":\"Treat\"}],\"props\":[{\"kind\":\"Wheel\",\"x\":0.1,\"z\":1e-3}]")?)
+    let again = std.json.encode<Level>(Level.load(raw(first))?)
+    assert first == again && first.len() > 100
+}
+
+test "turned parts are the same parts with x and z swapped" (seed: u64) {
+    let a = World.new(yard("\"ramps\":[{\"x0\":2,\"x1\":6,\"z0\":-9,\"z1\":-1,\"y0\":0,\"y1\":3}],\"curves\":[{\"at\":10,\"side\":1,\"radius\":5,\"reach\":4,\"from\":-6,\"to\":8}],\"rafts\":[{\"x\":-9,\"z\":3,\"y\":1,\"half_x\":2,\"half_z\":1,\"swing\":4,\"rate\":1.3,\"phase\":0.4}],\"rollers\":[{\"x\":-9,\"z\":-7,\"y\":0,\"radius\":0.7,\"half\":1,\"swing\":3,\"rate\":0.9}]")?, 1, 1, 1)
+    let b = World.new(yard("\"ramps\":[{\"z0\":2,\"z1\":6,\"x0\":-9,\"x1\":-1,\"y0\":0,\"y1\":3,\"turned\":true}],\"curves\":[{\"at\":10,\"side\":1,\"radius\":5,\"reach\":4,\"from\":-6,\"to\":8,\"turned\":true}],\"rafts\":[{\"z\":-9,\"x\":3,\"y\":1,\"half_z\":2,\"half_x\":1,\"swing\":4,\"rate\":1.3,\"phase\":0.4,\"turned\":true}],\"rollers\":[{\"z\":-9,\"x\":-7,\"y\":0,\"radius\":0.7,\"half\":1,\"swing\":3,\"rate\":0.9,\"turned\":true}]")?, 1, 1, 1)
+    for _ in 0..(seed % 500) { a.step(); b.step() }
+    let raised: u32 = 0
+    for i in 0..60 {
+        for j in 0..60 {
+            let x = i.to_f32() * 0.5 - 14.9
+            let z = j.to_f32() * 0.5 - 14.9
+            let f = a.floor(x, z)
+            let g = b.floor(z, x)
+            assert f.y == g.y && f.curved == g.curved && f.raft == g.raft
+            if f.y > 0.0 { raised += 1 }
+        }
+    }
+    assert raised > 100
+    let (ax, az) = a.roller_at(0)
+    let (bx, bz) = b.roller_at(0)
+    assert ax == bz && az == bx
+}
+
+test "a fence stops a runner at any angle" (seed: u64) {
+    let (s, c) = std.f32.sin_cos((seed % 628).to_f32() * 0.01)
+    let w = alone("\"rails\":[{\"x0\":${-c * 9.0},\"z0\":${s * 9.0},\"x1\":${c * 9.0},\"z1\":${-s * 9.0},\"y\":0}]", -s * 4.0, -c * 4.0)?
+    for _ in 0..120 {
+        run(mut w, s, c, 1)
+        assert w.racers[0].x * s + w.racers[0].z * c < 0.0
+    }
+    assert std.f32.hypot(w.racers[0].x, w.racers[0].z) < 1.5
+    // A racer thrown high enough goes over.
+    w.racers[0].x = -s * 2.0
+    w.racers[0].z = -c * 2.0
+    w.racers[0].y = 1.5
+    w.racers[0].safe = 0.0
+    assert w.knock(0, s * 13.0, c * 13.0, 6.0, 0.75)
+    run(mut w, 0.0, 0.0, 30)
+    assert w.racers[0].x * s + w.racers[0].z * c > 1.0
+}
+
+test "round things are solid from the side, and can be stood on" {
+    let w = alone("\"posts\":[{\"x\":0,\"z\":0,\"radius\":1.5,\"top\":1.2}],\"spinners\":[{\"x\":0,\"z\":-15,\"top\":1,\"half\":4,\"rate\":0.1}]", 0.4, 5.0)?
+    for _ in 0..90 {
+        run(mut w, 0.0, -1.0, 1)
+        assert std.f32.hypot(w.racers[0].x, w.racers[0].z) > 1.8
+    }
+    assert w.racers[0].z < -2.0
+    w.racers[0] = Racer { x: 0.0, y: 3.0, z: 0.0, face: 0.0, on: false }
+    run(mut w, 0.0, 0.0, 60)
+    assert w.racers[0].on && w.racers[0].y == 1.2f32
+    assert w.floor(0.0, -15.0).y > 1.0
+}
+
+test "nobody runs off the top of a curved wall" {
+    let w = alone("\"curves\":[{\"at\":5,\"side\":1,\"radius\":4.6,\"reach\":4.48,\"from\":-20,\"to\":20}]", 0.0, 0.0)?
+    let top: f32 = 0.0
+    for _ in 0..240 {
+        run(mut w, 1.0, 0.0, 1)
+        top = std.f32.max(top, w.racers[0].y)
+        assert w.racers[0].x < 9.48
+    }
+    assert top > 1.0
+}
+
+test "a turned raft carries a racer along z, and a turned roller knocks them along z" {
+    let w = alone("\"rafts\":[{\"x\":10,\"z\":0,\"y\":1,\"half_x\":2,\"half_z\":2,\"swing\":5,\"rate\":1,\"turned\":true}],\"rollers\":[{\"x\":-10,\"z\":0,\"y\":0,\"radius\":0.7,\"half\":1,\"swing\":5,\"rate\":1,\"turned\":true}]", 0.0, 0.0)?
+    let (x, z) = w.raft_at(0, 0.0)
+    w.racers[0] = Racer { x, y: 1.0, z, face: 0.0 }
+    let far: f32 = 0.0
+    for _ in 0..200 {
+        run(mut w, 0.0, 0.0, 1)
+        let (_, now) = w.raft_at(0, 0.0)
+        assert w.racers[0].on && std.f32.abs(w.racers[0].z - now) < 0.3 && std.f32.abs(w.racers[0].x - 10.0) < 0.01
+        far = std.f32.max(far, std.f32.abs(now - z))
+    }
+    assert far > 4.0
+    w.racers[0] = Racer { x: -10.0, y: 0.0, z: 0.0, face: 0.0 }
+    let hit = false
+    for _ in 0..400 {
+        run(mut w, 0.0, 0.0, 1)
+        if heard(w, KNOCKED, 0) { hit = true; assert std.f32.abs(w.racers[0].vz) > 5.0 && w.racers[0].vx == 0.0; break }
+    }
+    assert hit
+}

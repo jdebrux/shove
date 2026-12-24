@@ -11,6 +11,8 @@ const TOP_SPEED: f32 = 9.2
 const PUSH_OFF: f32 = 40.0
 const GRIP: f32 = 34.0
 const JUMP: f32 = 9.0
+/// How far a racer's middle stays from anything solid.
+const BODY: f32 = 0.35
 /// How high a ledge can be walked onto.
 const STEP: f32 = 0.5
 
@@ -67,10 +69,10 @@ pub struct World {
     /// Ticks since the start signal.
     pub clock: u32
     pub countdown: u32
-    /// Where each moving part is this tick, and how fast it is going.
-    pub raft_x: Vec<f32>, pub raft_v: Vec<f32>
+    /// How far each moving part has drifted from its middle this tick, and how fast it is going.
+    pub raft_d: Vec<f32>, pub raft_v: Vec<f32>
     pub spin: Vec<f32>
-    pub roll_x: Vec<f32>, pub roll_v: Vec<f32>
+    pub roll_d: Vec<f32>, pub roll_v: Vec<f32>
     /// Distance from the start to each route point.
     pub miles: Vec<f32>
     rng: u32
@@ -83,12 +85,12 @@ const LANES: [f32; 8] = [0.0, 4.6, -3.6, 5.4, -5.0, 3.2, -1.8, 2.0]
 pub fn World.new(move level: Level, seed: u32, people: u32, total: u32) -> World {
     let miles: Vec<f32> = [0.0]
     for i in 1..level.route.len() { miles.push(miles[i - 1] + std.f32.hypot(level.route[i].x - level.route[i - 1].x, level.route[i].z - level.route[i - 1].z)) }
-    let raft_x: Vec<f32> = [0.0 for _ in level.rafts]
+    let raft_d: Vec<f32> = [0.0 for _ in level.rafts]
     let raft_v: Vec<f32> = [0.0 for _ in level.rafts]
     let spin: Vec<f32> = [s.angle for s in level.spinners]
-    let roll_x: Vec<f32> = [0.0 for _ in level.rollers]
+    let roll_d: Vec<f32> = [0.0 for _ in level.rollers]
     let roll_v: Vec<f32> = [0.0 for _ in level.rollers]
-    let w = World { level: move level, racers: [], events: [], tick: 0, clock: 0, countdown: COUNTDOWN, raft_x: move raft_x, raft_v: move raft_v, spin: move spin, roll_x: move roll_x, roll_v: move roll_v, miles: move miles, rng: mix(2166136261, seed) | 1 }
+    let w = World { level: move level, racers: [], events: [], tick: 0, clock: 0, countdown: COUNTDOWN, raft_d: move raft_d, raft_v: move raft_v, spin: move spin, roll_d: move roll_d, roll_v: move roll_v, miles: move miles, rng: mix(2166136261, seed) | 1 }
     w.move_parts()
     let a = w.level.route[0]
     let (dx, dz) = w.heading(0)
@@ -131,32 +133,85 @@ priv fn World.move_parts(mut w: World) {
     for i in 0..w.level.rafts.len() {
         let r = w.level.rafts[i]
         let (s, c) = std.f32.sin_cos(t * r.rate + r.phase)
-        w.raft_x[i] = r.x + s * r.swing
+        w.raft_d[i] = s * r.swing
         w.raft_v[i] = c * r.swing * r.rate
     }
     for i in 0..w.level.spinners.len() { w.spin[i] = std.f32.rem_euclid(w.level.spinners[i].angle + t * w.level.spinners[i].rate, std.f32.TAU) }
     for i in 0..w.level.rollers.len() {
         let r = w.level.rollers[i]
-        let (s, c) = std.f32.sin_cos(t * r.rate)
-        w.roll_x[i] = r.x + s * r.swing
+        let (s, c) = std.f32.sin_cos(t * r.rate + r.phase)
+        w.roll_d[i] = s * r.swing
         w.roll_v[i] = c * r.swing * r.rate
     }
 }
 
-/// The highest ground at a spot, moving parts included.
-pub fn World.floor(w: World, x: f32, z: f32) -> Floor {
+/// Where a raft is, `ahead` seconds from now.
+pub fn World.raft_at(w: World, i: u64, ahead: f32) -> (f32, f32) {
+    let r = w.level.rafts[i]
+    let d = w.raft_d[i]
+    if ahead > 0.0 {
+        let (s, _) = std.f32.sin_cos((w.tick.to_f32() * DT + ahead) * r.rate + r.phase)
+        d = s * r.swing
+    }
+    if r.turned { (r.x, r.z + d) } else { (r.x + d, r.z) }
+}
+
+pub fn World.roller_at(w: World, i: u64) -> (f32, f32) {
+    let r = w.level.rollers[i]
+    if r.turned { (r.x, r.z + w.roll_d[i]) } else { (r.x + w.roll_d[i], r.z) }
+}
+
+/// What would stop a racer walking into a spot.
+priv fn World.wall(w: World, x: f32, z: f32) -> Floor {
     let f = w.level.ground(x, z)
     for i in 0..w.level.rafts.len() {
         let r = w.level.rafts[i]
-        if std.f32.abs(x - w.raft_x[i]) < r.half_x && std.f32.abs(z - r.z) < r.half_z && r.y > f.y { f.y = r.y; f.curved = false; f.raft = i.to_u32() }
+        let (rx, rz) = w.raft_at(i, 0.0)
+        if std.f32.abs(x - rx) < r.half_x && std.f32.abs(z - rz) < r.half_z && r.y > f.y { f.y = r.y; f.curved = false; f.raft = i.to_u32() }
     }
     f
 }
 
+/// The highest place to stand at a spot, moving parts included.
+pub fn World.floor(w: World, x: f32, z: f32) -> Floor {
+    let f = w.wall(x, z)
+    let top = w.level.tops(x, z)
+    if top > f.y { f.y = top; f.curved = false; f.raft = NO_RAFT }
+    f
+}
+
 /// How fast the raft under a racer is carrying them.
-priv fn World.ride(w: World, r: Racer) -> f32 {
+priv fn World.ride(w: World, r: Racer) -> (f32, f32) {
     let f = w.floor(r.x, r.z)
-    if f.raft != NO_RAFT && r.y < f.y + 0.4 { w.raft_v[f.raft.to_u64()] } else { 0.0 }
+    if f.raft == NO_RAFT || r.y >= f.y + 0.4 { return (0.0, 0.0) }
+    let v = w.raft_v[f.raft.to_u64()]
+    if w.level.rafts[f.raft.to_u64()].turned { (0.0, v) } else { (v, 0.0) }
+}
+
+/// Stops a racer crossing a fence. They bounce off it, and slide along it.
+priv fn fence(f: Rail, mut r: Racer, mut nx: f32, mut nz: f32) {
+    if r.y >= f.y + 1.0 || r.y <= f.y - 0.6 { return }
+    let long = std.f32.hypot(f.x1 - f.x0, f.z1 - f.z0)
+    let ax = (f.x1 - f.x0) / long
+    let az = (f.z1 - f.z0) / long
+    let along = (r.x - f.x0) * ax + (r.z - f.z0) * az
+    let from = (r.z - f.z0) * ax - (r.x - f.x0) * az
+    let to = (nz - f.z0) * ax - (nx - f.x0) * az
+    if along < 0.0 || along > long || from * to > 0.0 { return }
+    nx += (to - from) * az
+    nz -= (to - from) * ax
+    let into = (r.vz * ax - r.vx * az) * 1.3
+    r.vx += into * az
+    r.vz -= into * ax
+}
+
+/// Keeps a racer outside something round, sliding them round its edge.
+priv fn round(p: Post, y: f32, mut nx: f32, mut nz: f32) {
+    let dx = nx - p.x
+    let dz = nz - p.z
+    let d = std.f32.hypot(dx, dz)
+    let keep = p.radius + BODY
+    if d < keep && d > 0.001 && y < p.top { nx = p.x + dx / d * keep; nz = p.z + dz / d * keep }
 }
 
 priv fn World.say(mut w: World, cue: u32, who: u64, r: Racer, force: f32) {
@@ -225,7 +280,11 @@ priv fn World.act(mut w: World, i: u64) {
     if wish.jump { r.early = 0.13 }
     if r.early > 0.0 && r.stun <= 0.0 && (r.on || r.late > 0.0) {
         r.vy = std.f32.min(13.0, std.f32.max(r.vy, 0.0) + JUMP)
-        if r.on { r.vx += w.ride(r) }
+        if r.on {
+            let (rx, rz) = w.ride(r)
+            r.vx += rx
+            r.vz += rz
+        }
         r.on = false
         r.early = 0.0
         r.late = 0.0
@@ -236,30 +295,27 @@ priv fn World.act(mut w: World, i: u64) {
     // Move, one direction at a time so racers slide along walls.
     let nx = r.x + r.vx * DT
     let nz = r.z + r.vz * DT
-    for f in w.level.rails {
-        if r.z > f.z0 && r.z < f.z1 && r.y < f.y + 1.0 && r.y > f.y - 0.6 && (r.x - f.x) * (nx - f.x) <= 0.0 { nx = r.x; r.vx = r.vx * -0.3 }
-    }
-    let side = w.floor(nx + std.f32.signum(r.vx) * 0.35, r.z)
+    for f in w.level.rails { fence(f, mut r, mut nx, mut nz) }
+    for c in w.level.curves { fence(lip(c), mut r, mut nx, mut nz) }
+    let side = w.wall(nx + std.f32.signum(r.vx) * BODY, r.z)
     if side.y > r.y + STEP && !side.curved { nx = r.x; r.vx = 0.0 }
-    let ahead = w.floor(nx, nz + std.f32.signum(r.vz) * 0.35)
+    let ahead = w.wall(nx, nz + std.f32.signum(r.vz) * BODY)
     if ahead.y > r.y + STEP && !ahead.curved { nz = r.z; r.vz = 0.0 }
-    for p in w.level.posts {
-        let dx = nx - p.x
-        let dz = nz - p.z
-        let d = std.f32.hypot(dx, dz)
-        if d < p.radius && d > 0.001 && r.y < p.top { nx = p.x + dx / d * p.radius; nz = p.z + dz / d * p.radius }
-    }
+    for p in w.level.posts { round(p, r.y, mut nx, mut nz) }
+    for s in w.level.spinners { round(hub(s), r.y, mut nx, mut nz) }
     r.x = nx
     r.z = nz
     let floor = w.floor(r.x, r.z)
     if r.on {
-        let ride = w.ride(r)
-        r.x += ride * DT
+        let (rx, rz) = w.ride(r)
+        r.x += rx * DT
+        r.z += rz * DT
         let up = floor.y - r.y
         if up < -0.35 {
             r.on = false
             r.late = 0.1
-            r.vx += ride
+            r.vx += rx
+            r.vz += rz
             r.vy = std.f32.max(r.vy, 0.0)
         } else {
             r.y = floor.y
@@ -275,7 +331,9 @@ priv fn World.act(mut w: World, i: u64) {
             r.ground = floor.y
             r.vy = 0.0
             r.on = true
-            r.vx -= w.ride(r)
+            let (rx, rz) = w.ride(r)
+            r.vx -= rx
+            r.vz -= rz
         }
     }
     let speed = std.f32.hypot(r.vx, r.vz)
@@ -375,8 +433,13 @@ priv fn World.hazards(mut w: World, i: u64) {
     for k in 0..w.level.rollers.len() {
         let c = w.level.rollers[k]
         let r = w.racers[i]
-        if r.y < c.top && r.y > c.top - 2.5 && std.f32.abs(r.x - w.roll_x[k]) < c.half_x && std.f32.abs(r.z - c.z) < c.half_z {
-            let _ = w.knock(i, std.f32.signum(w.roll_v[k]) * 9.0, 2.0, 5.0, 0.7)
+        let (cx, cz) = w.roller_at(k)
+        let (roll, axle) = if c.turned { (r.z - cz, r.x - cx) } else { (r.x - cx, r.z - cz) }
+        // Grazing the top counts as clearing it.
+        if std.f32.abs(roll) < c.radius + BODY && std.f32.abs(axle) < c.half + BODY && r.y < c.y + c.radius * 1.6 && r.y > c.y - 1.0 {
+            let hard = std.f32.signum(w.roll_v[k]) * 9.0
+            let (hx, hz) = w.heading(r.leg)
+            let _ = w.knock(i, (if c.turned { 0.0 } else { hard }) - hx * 2.0, (if c.turned { hard } else { 0.0 }) - hz * 2.0, 5.0, 0.7)
         }
     }
 }

@@ -35,14 +35,17 @@ pub fn World.think(mut w: World, i: u64) {
     let pace: f32 = 1.0
     for n in 0..w.level.rafts.len() {
         let q = w.level.rafts[n]
-        let far = (w.raft_x[n] - r.x) * dx + (q.z - r.z) * dz
-        if far > (if r.on { q.half_z * 0.9 } else { -1.0 }) && far < next {
+        let (qx, qz) = w.raft_at(n, 0.0)
+        let long = std.f32.abs(dx) * q.half_x + std.f32.abs(dz) * q.half_z
+        let far = (qx - r.x) * dx + (qz - r.z) * dz
+        if far > (if r.on { long * 0.9 } else { -1.0 }) && far < next && std.f32.abs((qx - r.x) * dz - (qz - r.z) * dx) < 12.0 {
             next = far
-            let (sn, _) = std.f32.sin_cos((w.tick.to_f32() * DT + air) * q.rate + q.phase)
-            tx = q.x + sn * q.swing + r.miss
-            tz = q.z
+            let (ax, az) = w.raft_at(n, air)
+            tx = ax - dz * r.miss
+            tz = az + dx * r.miss
             let off = std.f32.abs((tx - r.x) * dz - (tz - r.z) * dx)
-            hold = r.on && off > q.half_x * 0.7 && w.rise(r, dx, dz, 2.2) < -3.0
+            let wide = std.f32.abs(dz) * q.half_x + std.f32.abs(dx) * q.half_z
+            hold = r.on && (off > wide * 0.7 || (ax - r.x) * dx + (az - r.z) * dz > 7.5) && w.rise(r, dx, dz, 2.2) < -3.0
             pace = if r.on { 1.0 } else { std.f32.min(1.0, std.f32.hypot(tx - r.x, tz - r.z) / (air * TOP_SPEED)) }
         }
     }
@@ -57,8 +60,10 @@ pub fn World.think(mut w: World, i: u64) {
         let on = if w.rise(r, dx, dz, 1.4) < -1.0 { -0.4 } else if w.rise(r, dx, dz, 1.8) < -1.0 { 0.0 } else { 0.3 }
         if own != NO_RAFT {
             let q = w.level.rafts[own.to_u64()]
-            let mine = -(r.x - w.raft_x[own.to_u64()]) * dz + (r.z - q.z) * dx
-            side = std.f32.clamp(mine + side, 0.9 - q.half_x, q.half_x - 0.9) - mine
+            let (qx, qz) = w.raft_at(own.to_u64(), 0.0)
+            let mine = -(r.x - qx) * dz + (r.z - qz) * dx
+            let room = std.f32.max(0.1, std.f32.abs(dz) * q.half_x + std.f32.abs(dx) * q.half_z - 0.9)
+            side = std.f32.clamp(mine + side, -room, room) - mine
         }
         side = std.f32.clamp(side, -0.8, 0.8)
         wish.x = dx * on - dz * side
@@ -119,8 +124,8 @@ priv fn World.danger(w: World, r: Racer) -> bool {
         if std.f32.abs(dx * cs - dz * sn) < s.half + 0.3 && std.f32.abs(dx * sn + dz * cs) < 2.2 && std.f32.abs(s.top - r.y) < 2.5 { return true }
     }
     for k in 0..w.level.rollers.len() {
-        let c = w.level.rollers[k]
-        if std.f32.hypot(r.x - w.roll_x[k], r.z - c.z) < 2.4 && std.f32.abs(c.top - r.y) < 2.5 { return true }
+        let (cx, cz) = w.roller_at(k)
+        if std.f32.hypot(r.x - cx, r.z - cz) < 2.4 && std.f32.abs(w.level.rollers[k].y - r.y) < 2.5 { return true }
     }
     false
 }
