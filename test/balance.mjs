@@ -13,7 +13,7 @@ for (let s = 1; s <= +races; s++) {
     const n = e.race_read(h, out, N); v = new Float32Array(e.memory.buffer, out, n)
     const [, , , racers, rafts, spins, rolls, events] = v
     for (let k = 0, at = 8 + racers * 16 + rafts + spins + rolls; k < events; k++, at += 6)
-      if (v[at] === 3) { fell[v[at + 1]]++; const z = Math.round(v[at + 4] / 4) * 4; falls[z] = (falls[z] ?? 0) + 1 }
+      if (v[at] === 3) { fell[v[at + 1]]++; const spot = [2, 4].map(k => Math.round(v[at + k] / 6) * 6).join(); falls[spot] = (falls[spot] ?? 0) + 1 }
   }
   let best = [Infinity]
   for (let i = 0; i < TOTAL; i++) { const t = v[8 + i * 16 + 13]; if (t) { times[i].push(t); if (t < best[0]) best = [t, i] } else lost++ }
@@ -21,6 +21,7 @@ for (let s = 1; s <= +races; s++) {
   e.race_close(h)
 }
 const mid = a => a.sort((x, y) => x - y)[a.length >> 1]
-times.forEach((t, i) => console.log(`racer ${i}: finished ${t.length}/${races}, median ${mid(t)?.toFixed(1)} s, ${t[0]?.toFixed(1)} to ${t.at(-1)?.toFixed(1)}, ${(fell[i] / races).toFixed(1)} falls, ${wins[i]} wins`))
-console.log('never finished:', lost, ' falls by z:', JSON.stringify(falls))
+console.log(level)
+times.forEach((t, i) => console.log(`  racer ${i}: finished ${t.length}/${races}, median ${mid(t)?.toFixed(1)} s, ${t[0]?.toFixed(1)} to ${t.at(-1)?.toFixed(1)}, ${(fell[i] / races).toFixed(1)} falls, ${wins[i]} wins`))
+console.log('  never finished:', lost, ' falls by x,z:', JSON.stringify(falls))
 process.exit(lost ? 1 : 0)

@@ -3,10 +3,8 @@
 set -e
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"
-blood test & rules=$!
-node test/same.mjs & same=$!
-node test/balance.mjs & balance=$!
-wait $rules
-wait $same
-wait $balance
-node test/play.mjs demo,keys,phone,remember,calm,places,finish
+blood test & jobs=$!
+node test/same.mjs & jobs="$jobs $!"
+for level in levels/*.json; do node test/balance.mjs "$level" & jobs="$jobs $!"; done
+node test/play.mjs demo,keys,phone,remember,calm,places,finish,courses,second,match,layout & jobs="$jobs $!"
+for job in $jobs; do wait "$job"; done

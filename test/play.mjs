@@ -12,10 +12,10 @@ const { server, url } = await serve()
 const browser = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.env.FREE ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])] })
 const PHONE = { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, SHARP = { viewport: { width: 1512, height: 860 }, deviceScaleFactor: 2 }
 
-async function open(options = { viewport: { width: 1280, height: 720 } }) {
+async function open(options = { viewport: { width: 1280, height: 720 } }, at = '') {
   const page = await (await browser.newContext(options)).newPage(), wrong = []
   page.on('pageerror', e => wrong.push(e.message)); page.on('console', m => ['error', 'warning'].includes(m.type()) && wrong.push(m.text().slice(0, 300)))
-  await page.goto(url); await ready(page)
+  await page.goto(url + at); await ready(page)
   return { page, wrong, snap: n => page.screenshot({ path: `${shots}/${n}.jpg`, type: 'jpeg', quality: 88 }), me: () => page.evaluate(() => ({ ...shove.race.racers[0], clock: shove.race.clock, countdown: shove.race.countdown, tick: shove.race.tick })) }
 }
 const ready = page => page.waitForFunction(() => !document.getElementById('play').disabled, null, { timeout: 15000 })
@@ -46,12 +46,47 @@ const checks = {
     assert.match(await page.textContent('#place'), /^You came [1-6](st|nd|rd|th)$/); console.log('  ', await page.textContent('#place'), '·', await page.textContent('#sum'))
     await page.click('#again'); assert.ok(await page.evaluate(() => shove.race.countdown > 2 && document.getElementById('end').hidden)); assert.deepEqual(wrong, [])
   },
+  async courses() {
+    const { page, wrong, snap } = await open(), now = () => page.evaluate(() => ({ ...shove.pick, name: shove.course.level.name, hash: location.hash, racing: document.getElementById('intro').hidden })), names = await page.$$eval('#courses button', b => b.map(x => x.textContent))
+    assert.ok(names.length > 1); assert.equal((await now()).name, names[0])
+    await page.click('[data-course=switchback]'); await page.waitForFunction(() => shove.pick.course === 'switchback'); await page.waitForTimeout(300); await snap('menu')
+    assert.deepEqual(await now(), { course: 'switchback', place: 'city', scheme: 'night', name: 'Switchback', hash: '#switchback', racing: false }, 'a course brings its own place and colours')
+    await page.click('#play'); assert.ok((await now()).racing); await page.keyboard.press('Escape'); assert.ok(!(await now()).racing, 'Esc goes back to the menu')
+    await page.click('#play'); await page.keyboard.press('KeyP'); await page.click('#menu'); assert.ok(!(await now()).racing); assert.equal(await page.evaluate(() => shove.paused), false, 'leaving a frozen race thaws it')
+    await page.goto(url + '?again'); await ready(page); assert.equal((await now()).course, 'switchback', 'the last course is remembered')
+    await page.evaluate(() => location.hash = '#pier'); await page.waitForFunction(() => shove.course.level.name === 'Pier Pressure'); assert.equal((await now()).place, 'pier')
+    await page.goto(url + '?b#nowhere'); await ready(page); assert.equal((await now()).course, 'pier', 'a link to a missing course still opens one')
+    // The last one picked wins, whichever loads first.
+    await page.goto(url + '?c#pier'); await ready(page); await page.route('**/switchback.json', async r => { await new Promise(d => setTimeout(d, 600)); r.continue() })
+    await page.click('[data-course=switchback]'); await page.click('[data-course=pier]'); await page.waitForTimeout(1100); assert.equal((await now()).course, 'pier'); assert.deepEqual(wrong, [])
+  },
+  async second() {
+    const { page, wrong, snap } = await open(undefined, '#switchback'); await page.click('#play'); await page.evaluate(() => shove.race.auto(0, true)); await go(page)
+    for (const [n, at] of [['walls', 33], ['turn', 60], ['drift', 95], ['last', 160]]) {
+      // Skips ahead to just before each spot. `finish` plays a whole race at full length.
+      await page.evaluate(m => { for (let i = 0; i < 5400 && shove.race.racers[0].along < m - 4; i++) shove.race.step() }, at)
+      await page.waitForFunction(m => shove.race.racers[0].along > m, at, { timeout: 45000 }); await snap('switchback-' + n)
+    }
+    await page.waitForSelector('#end:not([hidden])', { timeout: 45000 }); await page.click('#change'); assert.ok(await page.isVisible('#intro')); assert.deepEqual(wrong, [])
+  },
   async phone() {
     const { page, wrong, snap, me } = await open(PHONE), cdp = await page.context().newCDPSession(page), touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
     await snap('phone-intro'); await page.tap('#play'); await go(page); const a = await me()
     await touch('touchStart', { x: 100, y: 600, id: 1 }); await touch('touchMove', { x: 100, y: 540, id: 1 }); await page.waitForTimeout(700)
     await touch('touchStart', { x: 100, y: 540, id: 1 }, { x: 330, y: 700, id: 2 }); await page.waitForFunction(() => !shove.race.racers[0].on, null, { timeout: 1500 }); await snap('phone')
     await touch('touchEnd'); assert.ok((await me()).z < a.z - 3, 'the stick runs forward'); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); assert.deepEqual(wrong, [])
+  },
+  /** Every button MUST be whole and on top, on small screens held either way. */
+  async layout() {
+    await Promise.all([[360, 640], [390, 844], [667, 375], [844, 390], [820, 1180]].map(async ([width, height]) => {
+      const { page } = await open({ ...PHONE, viewport: { width, height } }), hidden = () => page.$$eval('button, summary', all => all.filter(b => b.checkVisibility()).filter(b => {
+        const r = b.getBoundingClientRect(); if (!r.width) return false
+        return b.scrollWidth > b.clientWidth + 1 || [[0.12, 0.5], [0.88, 0.5], [0.5, 0.12], [0.5, 0.88]].some(([x, y]) => { const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y); return !top || top !== b && !b.contains(top) })
+      }).map(b => b.textContent))
+      assert.deepEqual(await hidden(), [], `menu at ${width}x${height}`)
+      await page.tap('#play'); await go(page); assert.deepEqual(await hidden(), [], `race at ${width}x${height}`)
+      await page.evaluate(() => { document.getElementById('end').hidden = false }); assert.deepEqual(await hidden(), [], `result at ${width}x${height}`); await page.close()
+    }))
   },
   async remember() {
     const { page, wrong } = await open(), now = () => page.evaluate(() => [shove.pick.place, shove.pick.scheme, shove.chase.set.dist])
@@ -64,12 +99,47 @@ const checks = {
     for (const id of ['peaks', 'city', 'pier']) { await page.click(`[data-place=${id}]`); await page.waitForTimeout(700); await snap('place-' + id); assert.equal(await page.evaluate(() => shove.pick.place), id) }
     assert.deepEqual(wrong, [])
   },
+  /** What a racer sees MUST be what the rules make solid, on every course in every place. */
+  async match() {
+    const { page, wrong } = await open()
+    const found = await page.evaluate(async () => {
+      const T = await import('three'), list = await (await fetch('levels.json')).json(), out = [], ray = new T.Raycaster(), down = new T.Vector3(0, -1, 0), scenes = {}
+      for (const { id } of list) for (const place of ['pier', 'city', 'peaks']) {
+        await shove.travel(id, { place }); const { level } = shove.course, { view, race } = shove, moving = new Set([...view.rafts, ...view.spinners, ...view.rollers]), where = `${id} in ${place}`, bad = []
+        view.root.updateMatrixWorld(true)
+        const still = []; view.root.traverse(o => { let up = o; while (up && !moving.has(up)) up = up.parent; if (o.isMesh && !up) still.push(o) })
+        const hit = (from, way, far) => { ray.set(new T.Vector3(...from), way); ray.far = far; return ray.intersectObjects(still, false)[0]?.distance ?? Infinity }
+        let n = 7; const roll = () => (n = n * 48271 % 2147483647) / 2147483647
+        let ground = 0, gaps = 0
+        for (let i = 0; i < 4000 && ground + gaps < 260; i++) {
+          const leg = roll() * (level.route.length - 1) | 0, a = level.route[leg], b = level.route[leg + 1], t = roll(), x = a.x + (b.x - a.x) * t + (roll() - 0.5) * 16, z = a.z + (b.z - a.z) * t + (roll() - 0.5) * 16
+          if ([...level.posts, ...level.spinners].some(p => Math.hypot(p.x - x, p.z - z) < (p.radius ?? 0.95) + 0.5) || level.rafts.some(r => Math.abs(r.x - x) < r.half_x + r.swing + 0.5 && Math.abs(r.z - z) < r.half_z + r.swing + 0.5)) continue
+          if (level.rails.some(r => { const l = Math.hypot(r.x1 - r.x0, r.z1 - r.z0), u = Math.max(0, Math.min(l, ((x - r.x0) * (r.x1 - r.x0) + (z - r.z0) * (r.z1 - r.z0)) / l)); return Math.hypot(r.x0 + (r.x1 - r.x0) * u / l - x, r.z0 + (r.z1 - r.z0) * u / l - z) < 0.3 })) continue
+          const y = race.floor(x, z), near = [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4], [0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]].map(([dx, dz]) => race.floor(x + dx, z + dz)); if (near.some(v => Math.abs(v - y) > 0.4)) continue
+          if (y > level.sea) { ground++; const drawn = y + 1.5 - hit([x, y + 1.5, z], down, 60); if (Math.abs(drawn - y) > 0.2) bad.push(`ground at ${x.toFixed(1)},${z.toFixed(1)} is ${y.toFixed(2)} but drawn at ${drawn.toFixed(2)}`) }
+          else { gaps++; const drawn = level.sea + 5.4 - hit([x, level.sea + 5.4, z], down, 60); if (drawn > level.sea + 1) bad.push(`the gap at ${x.toFixed(1)},${z.toFixed(1)} has something drawn at ${drawn.toFixed(2)}`) }
+        }
+        for (const p of level.posts) for (let i = 0; i < 8; i++) {
+          const c = Math.cos(i * Math.PI / 4), s = Math.sin(i * Math.PI / 4), out = p.radius + 1, y = race.floor(p.x + c * out, p.z + s * out); if (y < level.sea) continue
+          const d = hit([p.x + c * out, y + 0.7, p.z + s * out], new T.Vector3(-c, 0, -s), 9) - 1; if (Math.abs(d) > 0.35) bad.push(`the post at ${p.x},${p.z} is drawn ${d.toFixed(2)} m from its edge`)
+        }
+        for (const g of view.spinners.concat(view.rollers, view.rafts)) { const at = g.getWorldPosition(new T.Vector3()); if (!Number.isFinite(at.x + at.y + at.z)) bad.push('a moving part is nowhere') }
+        out.push({ where, ground, gaps, bad })
+      }
+      return out
+    })
+    for (const f of found) { console.log(`   ${f.where}: ${f.ground} spots of ground and ${f.gaps} gaps checked`); f.bad.slice(0, 6).forEach(b => console.log('     ', b)) }
+    assert.deepEqual(found.filter(f => f.bad.length || f.ground < 100).map(f => f.where), []); assert.deepEqual(wrong, [])
+  },
   async calm() { const { page } = await open({ reducedMotion: 'reduce' }); assert.equal(await page.evaluate(() => shove.chase.set.swing), false) },
   async cost() {
-    const { page } = await open(SHARP); await page.click('#play'); await page.evaluate(() => shove.race.auto(0, true)); await go(page)
-    const [mid, slow] = await page.evaluate(() => new Promise(d => { const t = []; let l = performance.now(); const f = n => { t.push(n - l); l = n; t.length < 300 ? requestAnimationFrame(f) : d((t.splice(0, 5), t.sort((a, b) => a - b), [t[t.length >> 1], t[t.length * 0.95 | 0]])) }; requestAnimationFrame(f) }))
-    const rules = await page.evaluate(() => { const t = performance.now(); for (let i = 0; i < 2000; i++) shove.race.step(); return (performance.now() - t) / 2 })
-    console.log(`   frame ${mid.toFixed(1)} ms, 95% under ${slow.toFixed(1)} ms, rules ${rules.toFixed(1)} µs a tick, scale ${await page.evaluate(() => shove.screen.scale)}`)
+    for (const at of ['#pier', '#switchback']) {
+      const { page } = await open(SHARP, at); await page.click('#play'); await page.evaluate(() => shove.race.auto(0, true)); await go(page)
+      const [mid, slow] = await page.evaluate(() => new Promise(d => { const t = []; let l = performance.now(); const f = n => { t.push(n - l); l = n; t.length < 300 ? requestAnimationFrame(f) : d((t.splice(0, 5), t.sort((a, b) => a - b), [t[t.length >> 1], t[t.length * 0.95 | 0]])) }; requestAnimationFrame(f) }))
+      const rules = await page.evaluate(() => { const t = performance.now(); for (let i = 0; i < 2000; i++) shove.race.step(); return (performance.now() - t) / 2 })
+      console.log(`   ${at} frame ${mid.toFixed(1)} ms, 95% under ${slow.toFixed(1)} ms, rules ${rules.toFixed(1)} µs a tick, scale ${await page.evaluate(() => shove.screen.scale)}`)
+      await page.close()
+    }
   },
 }
 const want = process.argv[2]?.split(',') ?? Object.keys(checks); let bad = 0
