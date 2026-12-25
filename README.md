@@ -87,13 +87,13 @@ A level has a `name`, a `sea` height, `blocks`, a `route`, and `finish`, the num
 
 `turned` gives a ramp, curve, raft, belt or roller a quarter turn. `rules/level.blood` describes every number.
 
-A course longer than 400 metres is a long one. Its rivals bunch up and go after thieves. `node test/worth.mjs levels/station.json 60` prints what gear is worth on it, how often it changes hands, how close races end, and where people fall.
+A course longer than 400 metres is a long one. Its rivals bunch up and go after thieves. `node test/worth.mjs levels/toys.json 60` prints what gear is worth on it, how often it changes hands, how close races end, and where people fall.
 
 `place` and `colours` pick the scenery the course opens with. Players can change both.
 
 ## Making a place
 
-Copy a file in `page/places/`, then list it in `page/world.js`. A place says how each part looks, and `around` fills in the backdrop. A place with `space` has no sea, and `fall` says what the page shows when someone falls. `page/site.js` finds free space for it around any course, so a place MUST NOT use fixed positions near the track.
+Copy a file in `page/places/`, then list it in `page/world.js`. A place says how each part looks, and `around` fills in the backdrop. A place with `space` has no sea, `sea` gives a different one, and `fall` says what the page shows when someone falls. `page/site.js` finds free space for it around any course, so a place MUST NOT use fixed positions near the track.
 
 ## Rules to keep
 
