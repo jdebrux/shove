@@ -19,7 +19,7 @@ export function buildCourse(k, site, place) {
     else if (b.look === 'Huts') huts(b, under(x, z, b.y))
     else {
       const low = beside(b); if (low !== null) box(b, low, b.y - 1, M('side', place.side), 0.25)
-      box(b, b.y - 0.4, b.y, M(b.look === 'Path' ? 'wood' : 'deck', place.deck, place.trim ? { b: place.trim } : {})); box(b, b.y - 1, b.y - 0.4, M('side', place.side), 0.25)
+      box(b, b.y - 0.4, b.y, b.look === 'Path' ? place.path ?? M('wood', place.deck) : M('deck', place.deck, place.trim ? { b: place.trim } : {})); box(b, b.y - 1, b.y - 0.4, M('side', place.side), 0.25)
       place.under(k, b, site.floor)
       if (b.look === 'Deck') lamps(b)
     }
@@ -95,6 +95,16 @@ export function buildCourse(k, site, place) {
       for (const s of [-1, 1]) { put(g, cube(1.5, 0.4, 1.5), M('navy'), s * w, -0.21, 0); put(g, turn([[0.7, 0], [0.6, 0.4], [0.36, 0.7], [0.34, 6.2], [0.55, 6.5], [0.55, 6.8]], 20), M('navy'), s * w, 0, 0); put(g, ball(0.6), glossy('yellow'), s * w, 7.3, 0) }
       put(g, cube(w * 2 - 0.6, 1.7, 0.3), checks(0.85), 0, 5.4, 0)
     } else if (p.save && i < level.finish) flat(a, 0.5, 0, M('yellow'), h)
+  })
+
+  // Arrows float over sharp corners, higher than anyone can jump.
+  let last = null
+  level.route.forEach((p, i) => {
+    if (!i || i >= level.finish) return
+    const from = site.heading(i - 1), to = site.heading(i), y = site.ground(p.x, p.z)
+    if (from.x * to.x + from.z * to.z > 0.72 || y === null || last && Math.hypot(last.x - p.x, last.z - p.z) < 7 || level.hooks.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 5)) return
+    last = p; const g = group(root, p.x, y + 4.7, p.z, 0, Math.atan2(-to.z, to.x)), arrow = (s, deep, m) => put(g, solid([[-1.6, -0.38], [0.2, -0.38], [0.2, -1.05], [1.7, 0], [0.2, 1.05], [0.2, 0.38], [-1.6, 0.38]].map(([x, y]) => [x + Math.sign(x) * s, y + Math.sign(y) * s * 0.9]), deep), m, 0, 0, -deep / 2)
+    arrow(0.2, 0.3, M('navy')); arrow(0, 0.4, bright('yellow'))
   })
 
   // Moving parts. The page moves these, and the rules say where.

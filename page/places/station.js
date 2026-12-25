@@ -22,7 +22,7 @@ function sails(k, g, long, c) {
 }
 
 export default {
-  id: 'station', name: 'Space station', scheme: 'orbit', deck: 'hull', trim: 'foam', side: 'plain', curve: 'slash', space: true, fall: { word: 'Adrift!', sound: 'drift' },
+  id: 'station', name: 'Space station', scheme: 'orbit', deck: 'hull', trim: 'foam', path: M('wall2', 'solar', { b: 'cream' }), side: 'plain', curve: 'slash', space: true, fall: { word: 'Adrift!', sound: 'drift' },
 
   /** Each deck lies on a round module with ribs and lit windows. */
   under(k, b) {

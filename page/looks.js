@@ -63,6 +63,7 @@ const KIND = {
   slash: 'c = mix(c, kb, sq((vuv.x*.8 + vuv.y)/3.4));',
   windows: 'if (an.y < .5) { vec2 b = vec2(q.x/2.2, q.y/2.9), i = floor(b); float lit = mix(step(.5, h1(i.x*3.1 + i.y*17.7 + ks)), .5, smoothstep(.35, .9, max(fwidth(b.x), fwidth(b.y)))), r = bar(b.x, .28)*bar(b.y, .3); glow = r*lit; c = mix(c, c*.82, r*(1. - lit)); c = mix(c, kb, glow); }',
   hull: 'vec2 b = q/3.2, i = floor(b), f = fract(b) - .5; float k = 1. - smoothstep(.12, .5, max(fwidth(b.x), fwidth(b.y))), e = max(fwidth(b.x), 1e-4); float h = h1(i.x + i.y*31.); c = mix(c, kb, step(.8, h)*k*.75); c *= 1. + (h - .5)*.08*k; c = mix(c, c*.72, max(ln(b.x, .008), ln(b.y, .008))*.8); vec2 g = abs(f) - .43; c = mix(c, c*.6, (1. - smoothstep(.014, .014 + e, length(g)))*k);',
+  solar: 'vec2 b = q/vec2(1.6, 2.4); c = mix(c, c*.82, sq(b.x*.5 + b.y*.5)); c = mix(c, kb, max(ln(b.x, .022), ln(b.y, .015)));',
   // Arrows on a belt. `vuv` is in metres, and `ks` is how fast they go.
   belt: 'c = mix(c, kb, bar((vuv.y - ks*uT + abs(vuv.x)*.7)/2.8, .16));',
   sea: 'float d = length(eye.xz - wp.xz); c = mix(c, kb, (st(26., d + 3.*sin(wp.x*.11)) + st(60., d + 5.*sin(wp.x*.07 + 2.)) + st(130., d))/3.); float r = wp.z/2.6, i = floor(r), b = fract(wp.x/15. + h1(i) + uT*.018*(h1(i + 9.) - .3)); float gl = abs(fract(r) - .5) - .17*sin(3.1416*clamp((b - .15)/.45, 0., 1.)); c = mix(c, uP2, (1. - smoothstep(0., max(fwidth(gl), .001)*1.5, gl + .012))*step(.15, b)*step(b, .6)*(1. - smoothstep(.2, .5, fwidth(r)))*.85);',
