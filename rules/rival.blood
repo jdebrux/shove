@@ -71,13 +71,21 @@ priv fn World.detour(w: World, i: u64, mut r: Racer) -> Option<Wish> {
     .Some(wish)
 }
 
+/// Rivals chase thieves and bunch up on long courses only. Short ones are over too soon for either.
+const LONG: f32 = 400.0
+priv fn World.long(w: World) -> bool { w.miles[w.level.finish.to_u64()] >= LONG }
+
+/// How hard a rival runs when they are `ahead` metres in front of the leading person. It changes little by little, so that nobody sees it.
+priv fn keep_close(ahead: f32) -> f32 {
+    if ahead > 0.0 { std.f32.clamp(1.04 - ahead * 0.005, 0.84, 1.0) } else { std.f32.clamp(1.0 - ahead * 0.004, 1.0, 1.07) }
+}
+
 /// On a long course gear is worth fighting for, so a rival who has been robbed goes for the thief when they are close.
 /// Returns the thief's number, or one past the last racer if there is nobody to go for.
-const LONG: f32 = 400.0
 const GRUDGE: f32 = 7.0
 priv fn World.grudge(w: World, i: u64, r: Racer) -> u64 {
     let nobody = w.racers.len()
-    if w.miles[w.level.finish.to_u64()] < LONG || !r.on || r.finish > 0 || r.way > 0 { return nobody }
+    if !w.long() || !r.on || r.finish > 0 || r.way > 0 { return nobody }
     for j in 0..nobody {
         let o = w.racers[j]
         if j == i || o.finish > 0 || o.out > 0.0 || o.stun > 0.0 || std.f32.hypot(o.x - r.x, o.z - r.z) > GRUDGE || std.f32.abs(o.y - r.y) > 1.0 { continue }
@@ -97,7 +105,9 @@ pub fn World.think(mut w: World, i: u64) {
     let b = w.level.route[k + 1]
     let t = (goal - w.miles[k]) / (w.miles[k + 1] - w.miles[k])
     let (dx, dz) = w.heading(k.to_u32())
-    let across = r.lane * (a.wide + (b.wide - a.wide) * t)
+    // In their own lane a runner can wait at the inside of a sharp corner for ever, or circle it at full speed.
+    let lost = w.long() && r.on && r.idle > 1.5
+    let across = if lost { 0.0 } else { r.lane * (a.wide + (b.wide - a.wide) * t) }
     let tx = a.x + (b.x - a.x) * t - dz * across
     let tz = a.z + (b.z - a.z) * t + dx * across
     let stop = r.along >= w.miles[last] - 1.0
@@ -136,6 +146,7 @@ pub fn World.think(mut w: World, i: u64) {
     }
     let foe = w.grudge(i, r)
     if foe < w.racers.len() && r.on && next > 9.0 { tx = w.racers[foe].x + w.racers[foe].vx * 0.2; tz = w.racers[foe].z + w.racers[foe].vz * 0.2 }
+    if lost { pace *= 0.45 }
     let ex = tx - r.x
     let ez = tz - r.z
     let e = std.f32.max(std.f32.hypot(ex, ez), 0.001)
@@ -170,8 +181,8 @@ pub fn World.think(mut w: World, i: u64) {
 
     // Keep the race close: ease off when far ahead of every person, dig in when far behind.
     let lead: f32 = -1.0
-    for o in w.racers { if !o.rival && o.finish == 0 { lead = std.f32.max(lead, o.along) } }
-    r.boost = r.skill * (if lead < 0.0 { 1.0 } else if r.along - lead > 12.0 { 0.86 } else if lead - r.along > 12.0 { 1.07 } else { 1.0 })
+    for o in w.racers { if !o.rival && (o.finish == 0 || w.long()) { lead = std.f32.max(lead, o.along) } }
+    r.boost = r.skill * (if lead < 0.0 { 1.0 } else if w.long() { keep_close(r.along - lead) } else if r.along - lead > 12.0 { 0.86 } else if lead - r.along > 12.0 { 1.07 } else { 1.0 })
 
     // Go round anything too tall to jump.
     r.dodge = std.f32.max(0.0, r.dodge - DT)
@@ -188,7 +199,9 @@ pub fn World.think(mut w: World, i: u64) {
         if r.hop <= 0.0 && w.danger(r) {
             // Everyone misjudges a hazard now and then.
             r.hop = 0.9
-            if w.roll() < r.skill - 0.14 { wish.jump = true }
+            // Those far behind on a long course take more care.
+            let care: f32 = if w.long() && lead - r.along > 20.0 { 0.1 } else { 0.0 }
+            if w.roll() < r.skill - 0.14 + care { wish.jump = true }
         }
     }
     if w.clock > 4 * TICKS && r.rest <= 0.0 && r.finish == 0 && w.roll() < (if foe < w.racers.len() { 0.2 } else if free { 0.03 } else { 0.012 }) {

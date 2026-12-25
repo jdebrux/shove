@@ -6,7 +6,7 @@ const LIMIT: u32 = 24000
 
 /// `alone GEAR PLAN SEED TICKS FALLS` is a race against nobody. `PLAN` is the hundredth of the way round where the gear goes for good.
 /// `crowd GEAR PLAN SEED TICKS FALLS` is the same with five rivals, who cannot take it before then.
-/// `pack SEED` is a whole race: each racer's ticks and falls, then thefts, gear won back, seconds until it was, and where each fall was.
+/// `pack SEED` is a whole race: each racer's ticks and falls, then thefts, gear won back, seconds until it was, how far along each fall was, and how many ticks each cost.
 pub fn weigh(level: rules.Level, races: u32) needs { std.sys.Stdio } {
     for seed in 1..=races {
         for (gear, name) in [(rules.Gear.Plank, "plank"), (rules.Gear.Grapple, "grapple")] {
@@ -24,7 +24,7 @@ pub fn weigh(level: rules.Level, races: u32) needs { std.sys.Stdio } {
                         w.racers[0].pack[1] = none
                         w.loose.retain({ g => g.owner != 0 })
                     }
-                    say("${if total == 1 { "alone" } else { "crowd" }} $name $plan $seed ${w.racers[0].finish} ${w.racers[0].falls}\n")
+                    say("${if total == 1 { "alone" } else { "crowd" }} $name $plan $seed ${w.racers[0].finish} ${w.racers[0].falls} ${w.racers[0].x.to_i32()},${w.racers[0].z.to_i32()}\n")
                 }
             }
         }
@@ -41,6 +41,8 @@ priv fn whole(level: rules.Level, seed: u32) needs { std.sys.Stdio } {
     let back: u32 = 0
     let waited: u32 = 0
     let falls = ""
+    let cost = ""
+    let down: Vec<(u32, f32)> = [(0, 0.0) for _ in w.racers]
     while w.clock < LIMIT {
         w.think(0)
         w.racers[0].boost = 1.0
@@ -49,16 +51,18 @@ priv fn whole(level: rules.Level, seed: u32) needs { std.sys.Stdio } {
         for r in w.racers { if r.finish == 0 { done = false } }
         for e in w.events {
             let who = e.who.to_u64()
-            if e.cue == rules.SPLASHED { let r = w.racers[who]; falls.push(" ${r.along.to_u32()}") }
+            if e.cue == rules.SPLASHED { let r = w.racers[who]; falls.push(" ${r.along.to_u32()}"); if down[who].0 == 0 { down[who] = (w.clock, r.along) } }
             if e.cue == rules.TOOK {
                 let owner = e.force.to_u64()
                 if owner != who { thefts += 1; if gone[owner] == 0 { gone[owner] = w.clock + 1 } } else if gone[owner] > 0 { back += 1; waited += w.clock + 1 - gone[owner]; gone[owner] = 0 }
             }
             if e.cue == rules.HOME { gone[who] = 0 }
         }
+        for i in 0..w.racers.len() { if down[i].0 > 0 && w.racers[i].out <= 0.0 && w.racers[i].along >= down[i].1 { cost.push(" ${w.clock - down[i].0}"); down[i].0 = 0 } }
         if done { break }
     }
     say("pack $seed")
     for r in w.racers { say(" ${r.finish}/${r.falls}") }
-    say(" ; $thefts $back $waited ;$falls\n")
+    for r in w.racers { if r.finish == 0 { say(" STUCK@${r.x.to_i32()},${r.z.to_i32()}") } }
+    say(" ; $thefts $back $waited ;$falls ;$cost\n")
 }
