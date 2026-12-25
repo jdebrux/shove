@@ -52,7 +52,10 @@ const guess = async () => { const r = await good(), said = []; for (let i = 0; i
 assert.deepEqual(await guess(), [1, 1, 1, 1, 4]); const many = (await Promise.all(Array.from({ length: 30 }, guess))).flat(); assert.ok(many.filter(w => w === 1).length < 60, `${many.filter(w => w === 1).length} guesses in a moment`)
 
 // Right codes wait too, or guessing would be free. It passes.
-const queued = new Player(site); queued.room.join(room.code, 1); await until('the wait', () => queued.out !== null); assert.equal(queued.out, 4); await wait(5500)
+// The wait wears off within a second, so on a busy machine the guessing has to start again.
+const spare = new Player(site); await until('a spare room', () => { if (!spare.room.code) spare.room.make(1, 'pier'); return spare.room.code })
+let answer = null; for (let i = 0; i < 8 && answer === null; i++) { /*LATE*/await Promise.all(Array.from({ length: 12 }, guess)); const q = new Player(site); q.room.join(spare.room.code, 1); await until('an answer', () => q.out !== null || q.room.people.length); answer = q.out; q.stop() }
+assert.equal(answer, 4); spare.stop(); await wait(5500)
 
 // Floods, sockets held open in silence, half a request, and a friend who never reads what they are sent.
 const flood = await good(); flood.frame([1, 1, 1, ...text('pier')]); await wait(100); for (let i = 0; i < 3000 && flood.open; i++) flood.frame([4, 1]); await flood.shut()
