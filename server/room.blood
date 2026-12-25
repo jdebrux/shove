@@ -7,6 +7,8 @@ pub const NOBODY: u32 = 4_294_967_295
 /// How long a seat is kept for someone who dropped out, and how long before somebody else leads.
 pub const KEPT: u64 = 120_000
 const LEADERLESS: u64 = 5000
+/// Once the room is full, how long before a newcomer may have the seat of someone who dropped out.
+const SPARED: u64 = 15_000
 
 /// Letters that neither look nor sound much like each other. A code is 8 of them.
 const LETTERS: str = "ABCDEFGHJKMNPRSTWXYZ"
@@ -90,15 +92,15 @@ pub fn Room.here(r: Room, i: u64) -> bool { r.seats[i].taken && r.seats[i].conn 
 
 /// Gives a newcomer the first free seat, or nothing if the room is full. In a race, they take over from the rival in it.
 pub fn Room.sit(mut r: Room, conn: u32, gear: u8, secret: [u8; 16], now: u64) -> Option<u64> {
-    for i in 0..SEATS {
-        if r.seats[i].taken { continue }
-        r.joined += 1
-        r.seats[i] = Seat { taken: true, conn, secret, order: r.joined, seen: now, gear, steer: still() }
-        r.pass_on(now)
-        r.news += 1
-        return .Some(i)
-    }
-    .None
+    let place = SEATS
+    for i in 0..SEATS { if !r.seats[i].taken { place = i; break } }
+    if place == SEATS { for i in 0..SEATS { if r.seats[i].conn == NOBODY && now >= r.seats[i].seen + SPARED && (place == SEATS || r.seats[i].seen < r.seats[place].seen) { place = i } } }
+    if place == SEATS { return .None }
+    r.joined += 1
+    r.seats[place] = Seat { taken: true, conn, secret, order: r.joined, seen: now, gear, steer: still() }
+    r.pass_on(now)
+    r.news += 1
+    .Some(place)
 }
 
 /// Finds the seat that a secret opens.

@@ -56,6 +56,16 @@ test "people take the first free seat, until the room is full" {
     assert r.sit(9, 1, secret(9), 1000) is .Some(2)
 }
 
+test "a full room spares the seat that has been empty for longest" {
+    let r = room_of(6)
+    r.drop(3, 1000)
+    r.drop(1, 2000)
+    assert r.sit(9, 1, secret(9), 1000 + SPARED - 1) is .None
+    assert r.sit(9, 1, secret(9), 3000 + SPARED) is .Some(3)
+    assert r.seat_of(secret(4)) is .None && r.seat_of(secret(9)) is .Some(3)
+    assert r.seat_of(secret(2)) is .Some(1)
+}
+
 test "the lead passes to whoever has been here longest" {
     let r = room_of(3)
     r.leave(1, 1000)
