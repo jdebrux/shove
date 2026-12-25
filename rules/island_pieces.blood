@@ -163,8 +163,8 @@ priv fn ridge(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) {
     if n.hard < 4 { for s in [-1.4f32, 1.4] { rail(mut n, f, from + 0.4, mid - 4.6, s, y); rail(mut n, f, mid + 4.6, to - 0.4, s, y) } }
     let side = dice.side()
     way.push(go(f, std.f32.max(0.5, mid - 5.2), 0.0, Act.Walk, 0))
-    way.push(go(f, mid - 1.6, side * 2.0, Act.Walk, 0))
-    way.push(go(f, mid + 1.6, side * 2.0, Act.Walk, 0))
+    way.push(go(f, mid - 1.6, side * 2.7, Act.Walk, 0))
+    way.push(go(f, mid + 1.6, side * 2.7, Act.Walk, 0))
     way.push(go(f, std.f32.min(f.long - 0.5, mid + 5.2), 0.0, Act.Walk, 0))
     trail(mut n, f, mid - 2.4, mid + 2.4, side * 2.6, 3)
     trail(mut n, f, mid - 2.4, mid + 2.4, side * -2.6, 2)
@@ -296,10 +296,15 @@ priv fn gorge(mut n: Island, f: Frame, mut way: Vec<Step>) {
 
 /// Two hooks in a row, over a drop.
 priv fn hooks(mut n: Island, f: Frame, mut way: Vec<Step>) {
-    block(mut n, f, -0.5, 1.8, -2.2, 2.2, f.y0, Look.Path)
-    block(mut n, f, f.long - 1.8, f.long + 0.5, -2.2, 2.2, f.y1, Look.Path)
+    // A tall one MUST have ground far enough out to catch whoever comes down from the top hook.
+    let tall = f.top() - std.f32.min(f.y0, f.y1) > 6.0
+    let (near, far) = (if tall && f.y0 < f.y1 { f.long * 0.55 } else { 1.8 }, if tall && f.y1 < f.y0 { f.long * 0.55 } else { 1.8 })
+    block(mut n, f, -0.5, near, -2.2, 2.2, f.y0, Look.Path)
+    block(mut n, f, f.long - far, f.long + 0.5, -2.2, 2.2, f.y1, Look.Path)
+    // Both hang from the higher side where a rope can reach, so that they work in either direction.
+    let (h0, h1) = (std.f32.min(f.top() + 4.4, f.y0 + 9.0), std.f32.min(f.top() + 4.4, f.y1 + 9.0))
     let at = n.level.hooks.len().to_u32()
-    for (u, y) in [(4.4f32, f.y0 + 3.6), (f.long - 4.4, f.y1 + 3.6)] { let p = f.spot(u, 0.0); n.level.hooks.push(Hook { x: p.x, y: tidy(y), z: p.z }); arc(mut n, f, u, 0.0, y - 3.4) }
+    for (u, y) in [(3.8f32, h0), (f.long - 3.8, h1)] { let p = f.spot(u, 0.0); n.level.hooks.push(Hook { x: p.x, y: tidy(y), z: p.z }); arc(mut n, f, u, 0.0, y - 3.4) }
     way.push(go(f, 0.2, 0.0, Act.Walk, 0))
     way.push(go(f, f.long * 0.5, 0.0, Act.Swing, at))
     way.push(go(f, f.long + 1.5, 0.0, Act.Swing, at + 1))

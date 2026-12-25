@@ -81,7 +81,7 @@ priv fn Trip.prize(t: Trip, r: Racer, reach: f32) -> Option<u64> {
 }
 
 /// Whether the player is close enough, and in front.
-priv fn within(r: Racer, me: Racer) -> bool {
+pub fn within(r: Racer, me: Racer) -> bool {
     let (fx, fz) = std.f32.sin_cos(r.face)
     let d = apart(r, me.x, me.z)
     me.out <= 0.0 && me.safe <= 0.0 && d < ARM && std.f32.abs(me.y - r.y) < 1.3 && r.rest <= 0.0 && (me.x - r.x) * fx + (me.z - r.z) * fz > d * 0.5
@@ -113,12 +113,12 @@ priv fn Trip.monkey(mut t: Trip, mut w: World, mut q: Pest, r: Racer) -> Wish {
             Wish { x: (me.x - r.x) / std.f32.max(far, 0.1) * 0.15, z: (me.z - r.z) / std.f32.max(far, 0.1) * 0.15 }
         }
         Mind.Chase => {
-            if q.left <= 0.0 || !rich || !t.visited(w, q.lair, 9.0) { q.mind = Mind.Home; q.calm = 4.0; return Wish {} }
+            if q.left <= 0.0 || !rich || !t.visited(w, q.lair, 9.0) { q.mind = Mind.Home; q.calm = 7.0; return Wish {} }
             let wish = trot(w, r, me.x + me.vx * 0.25, me.z + me.vz * 0.25, 1.0, far < 3.2)
             wish.shove = within(r, me)
             wish
         }
-        Mind.Gloat => { if q.left <= 0.0 { q.mind = Mind.Rest; q.calm = 5.0 }; Wish { jump: r.on && q.left > 0.6 } }
+        Mind.Gloat => { if q.left <= 0.0 { q.mind = Mind.Rest; q.calm = 14.0 }; Wish { jump: r.on && q.left > 0.6 } }
         _ => {
             q.mind = Mind.Rest
             if q.calm <= 0.0 && rich && far < MONKEY_SEES && t.visited(w, q.lair, 2.0) { q.mind = Mind.Notice; q.left = 0.7; w.say(SPOTTED, i, r, 1.0) }

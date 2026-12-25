@@ -3,7 +3,7 @@
 namespace rules
 
 @derive(Copy, Eq)
-pub enum Goal { Think, Fetch, Home }
+pub enum Goal { Think, Fetch, Look, Home }
 
 pub struct Guide {
     /// How long it stays: 0 takes no risks, 1 is ordinary, and 2 always wants one more piece.
@@ -13,6 +13,8 @@ pub struct Guide {
     pub want: u64
     /// Pieces it has given up on.
     pub sulk: Vec<u64>
+    /// Grounds it has stood on. Like anyone, it knows of loot only where it has been and on what it could see from there.
+    seen: Vec<bool>
     path: Vec<Step>
     at: u64
     /// Seconds spent on this step, and on the ground with nothing to do.
@@ -21,7 +23,7 @@ pub struct Guide {
     falls: u32
 }
 
-pub fn Guide.new(greed: u32) -> Guide { Guide { greed, goal: Goal.Think, want: 0, sulk: [], path: [], at: 0, long: 0.0, pause: 0.0, falls: 0 } }
+pub fn Guide.new(greed: u32) -> Guide { Guide { greed, goal: Goal.Think, want: 0, sulk: [], seen: [], path: [], at: 0, long: 0.0, pause: 0.0, falls: 0 } }
 
 /// How fast someone gets about on an island, all told, in metres a second. Paths twist, and hazards make people wait.
 const AMBLE: f32 = 4.6
@@ -68,14 +70,25 @@ priv fn Trip.ponder(t: Trip, w: World, mut g: Guide) {
     g.goal = Goal.Home
     g.at = 0
     g.long = 0.0
-    let slack = [55.0f32, 28.0, 12.0][std.num.min(g.greed, 2).to_u64()]
-    let enough: u64 = [2u64, 3, 3][std.num.min(g.greed, 2).to_u64()]
+    let style = std.num.min(g.greed, 2).to_u64()
+    let slack = [70.0f32, 40.0, 14.0][style]
+    // How much a stranger piece is worth going out of the way for.
+    let taste = [0.5f32, 1.5, 4.0][style]
+    // Full hands only swap for something stranger, and only for those who like to push their luck.
+    let least: u32 = 0
+    if t.haul() >= MOST_HAUL { least = 9; for p in t.pieces { if p.at == Where.Haul { least = std.num.min(least, p.quirk.rare() + (if style == 1 { 2 } else { 1 })) } } }
     let best: f32 = 0.0
     let way: Vec<Step> = []
-    if t.haul() < enough {
+    let known: Vec<bool> = []
+    for o in t.island.grounds {
+        let near = false
+        for i in 0..g.seen.len() { if g.seen[i] && std.f32.hypot(t.island.grounds[i].x - o.x, t.island.grounds[i].z - o.z) < 42.0 { near = true } }
+        known.push(near)
+    }
+    if t.haul() < MOST_HAUL || g.greed > 0 {
         for k in 0..t.pieces.len() {
             let p = t.pieces[k]
-            if p.at != Where.Lying && p.at != Where.Nest { continue }
+            if p.at != Where.Lying && p.at != Where.Nest || p.quirk.rare() < least { continue }
             let sulking = false
             for s in g.sulk { if s == k { sulking = true } }
             if sulking { continue }
@@ -86,7 +99,8 @@ priv fn Trip.ponder(t: Trip, w: World, mut g: Guide) {
             let sea = t.island.water(secs + there + 15.0) - WADE
             let home = t.homeward_time(to, gear, sea)
             if secs + there + home + slack > last || p.y <= sea { continue }
-            let worth = (1.0 + p.quirk.rare().to_f32() * (if g.greed == 0 { 0.4 } else { 1.0 })) / (there + 8.0)
+            if !known[to.to_u64()] || (g.greed == 0 && t.island.grounds[to.to_u64()].deep > 2) { continue }
+            let worth = (1.0 + p.quirk.rare().to_f32() * taste) / (there + 12.0)
             if worth > best {
                 best = worth
                 g.want = k
@@ -94,6 +108,19 @@ priv fn Trip.ponder(t: Trip, w: World, mut g: Guide) {
                 way = path.clone()
                 if p.at == Where.Nest { way.push(Step { x: p.x, z: p.z }) } else { way.push(Step { x: f.x, z: f.z, act: f.act, n: f.hook }) }
             }
+        }
+    }
+    // There may be something better round the corner.
+    if t.haul() < MOST_HAUL || least < (if g.greed == 1 { 3 } else { 4 }) {
+        for i in 0..g.seen.len() {
+            if g.seen[i] || (g.greed == 0 && t.island.grounds[i].deep > 2) { continue }
+            let to = i.to_u32()
+            let .Some(path) = t.island.route(t.here, to, gear, t.island.water(secs + 12.0) - WADE) else { continue }
+            let there = measure(path, r.x, r.z) / AMBLE
+            let sea = t.island.water(secs + there + 15.0) - WADE
+            if secs + there + t.homeward_time(to, gear, sea) + slack > last || t.island.grounds[i].y <= sea { continue }
+            let worth = [0.2f32, 0.7, 1.2][style] / (there + 12.0)
+            if worth > best { best = worth; g.goal = Goal.Look; way = path.clone() }
         }
     }
     if g.goal == Goal.Home {
@@ -104,7 +131,7 @@ priv fn Trip.ponder(t: Trip, w: World, mut g: Guide) {
     // Corners are full of things, and the cross through the middle is not.
     let me = t.island.grounds[t.here.to_u64()]
     g.path = []
-    if r.z > me.half && t.here == 0 { if g.goal == Goal.Fetch { g.path.push(Step { x: 0.0, z: me.half - 1.0 }) } }
+    if r.z > me.half && t.here == 0 { if g.goal != Goal.Home { g.path.push(Step { x: 0.0, z: me.half - 1.0 }) } }
     else if std.f32.abs(r.x - me.x) > 2.4 && std.f32.abs(r.z - me.z) > 2.4 { g.path.push(Step { x: me.x, z: me.z }) }
     for s in way { g.path.push(s) }
 }
@@ -115,6 +142,8 @@ priv fn Trip.nest_ground(t: Trip, p: Piece) -> u32 { for q in t.pests { if q.lai
 pub fn Trip.guide(mut t: Trip, mut w: World, mut g: Guide) {
     let r = w.racers[0]
     if t.over != Over.No { return }
+    while g.seen.len() < t.island.grounds.len() { g.seen.push(false) }
+    if r.on { g.seen[t.here.to_u64()] = true }
     if r.out > 0.0 { g.goal = Goal.Think; return }
     if r.stun > 0.0 { return }
     g.long += DT
@@ -125,24 +154,54 @@ pub fn Trip.guide(mut t: Trip, mut w: World, mut g: Guide) {
     if g.goal == Goal.Think { if r.on { t.ponder(w, mut g) } else { w.racers[0].wish = Wish {}; return } }
     if g.at >= g.path.len() && g.goal == Goal.Home && g.long < 3.0 { w.racers[0].wish = Wish {}; return }
     if g.at >= g.path.len() { g.goal = Goal.Think; g.at = 0; return }
-    w.racers[0].wish = t.take_step(w, mut g, r)
+    let wish = t.take_step(w, mut g, r)
+    // Anything within arm's reach and in the way gets a shove.
+    if g.greed > 0 { for q in t.pests { let o = w.racers[q.who.to_u64()]; if o.stun <= 0.0 && o.out <= 0.0 && within(r, o) { wish.shove = true } } }
+    w.racers[0].wish = wish
 }
 
-/// A hazard about to reach someone.
-priv fn World.threat(w: World, r: Racer) -> bool {
+/// What a hazard asks for: nothing, a jump now, or a moment's wait.
+@derive(Copy, Eq)
+priv enum Heed { Fine, Jump, Wait }
+
+priv fn World.threat(w: World, r: Racer) -> Heed {
     for k in 0..w.level.spinners.len() {
         let s = w.level.spinners[k]
-        let (sn, cs) = std.f32.sin_cos(w.spin[k])
         let (dx, dz) = (r.x - s.x, r.z - s.z)
-        if std.f32.abs(dx * cs - dz * sn) < s.half + 0.3 && std.f32.abs(dx * sn + dz * cs) < 2.0 && std.f32.abs(s.top - r.y) < 2.5 { return true }
+        let out = std.f32.hypot(dx, dz)
+        if out > s.half + 1.2 || std.f32.abs(s.top - r.y) > 2.5 { continue }
+        // Either end of the bar will do, so it comes round twice a turn.
+        let half_turn = std.f32.TAU * 0.5
+        let ahead = std.f32.rem_euclid(-(std.f32.atan2(dz, dx) + w.spin[k]) * std.f32.signum(s.rate), half_turn)
+        let wide = 0.62 / std.f32.max(1.0, out)
+        if out > s.half + 0.2 { if ahead < wide + 0.6 || ahead > half_turn - wide - 0.1 { return Heed.Wait } } else {
+            let closing = std.f32.abs(s.rate) + (dx * r.vz - dz * r.vx) / std.f32.max(1.0, out * out) * std.f32.signum(s.rate)
+            if closing > 0.2 { if (ahead - wide) / closing < 0.34 { return Heed.Jump } } else if half_turn - ahead < wide + 0.4 { return Heed.Wait }
+        }
     }
     for k in 0..w.level.rollers.len() {
         let c = w.level.rollers[k]
         let (cx, cz) = w.roller_at(k)
-        let (roll, axle) = if c.turned { (r.z - cz, r.x - cx) } else { (r.x - cx, r.z - cz) }
-        if std.f32.abs(roll) < 2.3 && std.f32.abs(axle) < c.half + 0.6 && std.f32.abs(c.y - r.y) < 2.0 { return true }
+        let (roll, axle, mine, side) = if c.turned { (r.z - cz, r.x - cx, r.vz, r.vx) } else { (r.x - cx, r.z - cz, r.vx, r.vz) }
+        if std.f32.abs(c.y - r.y) > 2.0 { continue }
+        let past = std.f32.abs(axle) - c.half - 0.35
+        if past > 0.15 {
+            // Coming at it from the end, a jump goes over it wherever it has rolled to.
+            let on = -side * std.f32.signum(axle)
+            if on > 4.0 && past / on < 0.24 && std.f32.abs(roll) < c.swing + 2.0 { return Heed.Jump }
+            continue
+        }
+        let gap = std.f32.abs(roll) - c.radius - 0.35
+        let closing = (w.roll_v[k] - mine) * std.f32.signum(roll)
+        if closing > 4.5 { if gap / closing < 0.3 { return Heed.Jump } } else if closing > -0.5 && gap < 1.6 { return Heed.Wait }
     }
-    false
+    Heed.Fine
+}
+
+/// How far the ground goes on in one direction, up to 3 m.
+priv fn World.edge(w: World, r: Racer, dx: f32, dz: f32) -> f32 {
+    for i in 1..=12 { let d = i.to_f32() * 0.25; if w.floor(r.x + dx * d, r.z + dz * d).y < r.y - 1.0 { return d } }
+    99.0
 }
 
 priv fn toward(r: Racer, x: f32, z: f32, pace: f32) -> Wish {
@@ -171,7 +230,11 @@ priv fn Trip.take_step(t: Trip, w: World, mut g: Guide, r: Racer) -> Wish {
     match s.act {
         Act.Walk => {
             if r.on && ahead > STEP && ahead < 1.6 { wish.jump = true }
-            if r.on && w.threat(r) && lip > -1.0 { wish.jump = true }
+            if r.on { match w.threat(r) {
+                Heed.Jump => { if lip > -1.0 { wish.jump = true } }
+                Heed.Wait => wish = Wish { x: wish.x * -0.15, z: wish.z * -0.15 }
+                Heed.Fine => {}
+            } }
         }
         Act.Hop => { wish = toward(r, s.x, s.z, std.f32.clamp(d / 1.0, 0.3, 1.0)); if r.on && lip < -1.0 { wish.jump = true }; if r.on && ahead > STEP { wish.jump = true } }
         Act.Raft => {
@@ -182,18 +245,19 @@ priv fn Trip.take_step(t: Trip, w: World, mut g: Guide, r: Racer) -> Wish {
             let under = w.floor(r.x, r.z).raft
             if under == s.n && r.on { g.at += 1; g.long = 0.0; return Wish {} }
             if r.on {
-                // Wait at the edge until it lines up.
-                let off = if q.turned { std.f32.abs(az - r.z) } else { std.f32.abs(ax - r.x) }
-                let gap = if q.turned { std.f32.abs(ax - r.x) } else { std.f32.abs(az - r.z) }
-                let edge = w.floor(r.x + (if q.turned { std.f32.signum(ax - r.x) * 0.8 } else { 0.0 }), r.z + (if q.turned { 0.0 } else { std.f32.signum(az - r.z) * 0.8 })).y < r.y - 1.0
-                if edge { if off < 1.4 && gap < 6.6 { wish.jump = true; return wish }; return Wish {} }
-                // Walk up to the edge, straight at it.
-                wish = if q.turned { Wish { x: std.f32.signum(ax - r.x) * 0.45 } } else { Wish { z: std.f32.signum(az - r.z) * 0.45 } }
+                // A jump needs a run at it, so wait a little way back until it is about to line up.
+                let (dx, dz) = if q.turned { (std.f32.signum(q.x - r.x), 0.0f32) } else { (0.0f32, std.f32.signum(q.z - r.z)) }
+                let edge = w.edge(r, dx, dz)
+                if edge < 3.0 {
+                    let (lx, lz) = w.raft_at(s.n.to_u64(), air + edge / 8.0)
+                    let off = if q.turned { std.f32.abs(lz - r.z) } else { std.f32.abs(lx - r.x) }
+                    if edge < 1.1 && r.vx * dx + r.vz * dz < 2.5 { wish = Wish { x: dx * -0.4, z: dz * -0.4 } } else if off < 1.3 { wish = Wish { x: dx, z: dz, jump: edge < 0.7 } } else { wish = if edge < 1.6 { Wish { x: dx * -0.4, z: dz * -0.4 } } else { Wish {} } }
+                } else { wish = Wish { x: dx * 0.8, z: dz * 0.8 } }
             }
         }
         Act.Lay => {
             let mine = false
-            for p in w.planks { if p.who == 0 { mine = true } }
+            for p in w.planks { if p.who == 0 { if std.f32.hypot((p.x0 + p.x1) * 0.5 - r.x, (p.z0 + p.z1) * 0.5 - r.z) < 9.0 { mine = true } else { wish.left = true } } }
             if !mine && r.on && facing { if w.span(r) is .Some(p) { if std.f32.hypot(p.x1 - s.x, p.z1 - s.z) < d { wish.left = true } } }
             if !mine && lip < -1.0 { wish = Wish { left: wish.left } }
         }

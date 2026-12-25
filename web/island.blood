@@ -1,37 +1,26 @@
 /// Islands and trips. A trip needs a race too, which `race_open` makes from the island's level.
 namespace web
 
-/// Makes an island and returns its handle. The same seed and hardness always make the same one.
-@export("island_open")
-pub fn island_open(seed: u32, hard: u32) -> u64 { std.hot.box_new<rules.Island>(rules.Island.make(seed, hard)) }
-
-@export("island_close")
-pub fn island_close(handle: u64) { let _ = std.hot.try_box_take<rules.Island>(handle) }
-
 /// Writes text if there is room, and returns how much room it needs.
 priv fn write(text: str, mut out: [u8]) -> u32 {
     if text.len() <= out.len() { for i in 0..text.len() { out[i] = text.byte(i) } }
     text.len().to_u32()
 }
 
-/// Writes everything about an island as JSON, level included.
+/// Writes everything about the island for a seed and a hardness as JSON, level included.
 @export("island_text")
-pub fn island_text(handle: u64, mut out: [u8]) -> u32 {
-    let .Some(n) = std.hot.try_box_take<rules.Island>(handle) else { return 0 }
-    defer { std.hot.box_put<rules.Island>(handle, move n) }
-    write(std.json.encode<rules.Island>(n), mut out)
-}
+pub fn island_text(seed: u32, hard: u32, mut out: [u8]) -> u32 { write(std.json.encode<rules.Island>(rules.Island.make(seed, hard)), mut out) }
 
 /// A trip and the guide who can play it.
 struct Outing { trip: rules.Trip, guide: rules.Guide }
 
-/// Sets off for an island with 1, a plank, or 2, a grapple. `race` MUST be a new race on the island's level, with a seat for each lair. It uses up the island's handle.
+/// Sets off for an island with 1, a plank, or 2, a grapple. `race` MUST be a new race on the island's level, with a seat for each lair.
+/// Handles are never used twice and there are only about a thousand, so an island MUST NOT cost one of its own.
 @export("island_start")
-pub fn island_start(handle: u64, race: u64, gear: u32) -> u64 {
-    let .Some(n) = std.hot.try_box_take<rules.Island>(handle) else { return 0 }
+pub fn island_start(seed: u32, hard: u32, race: u64, gear: u32) -> u64 {
     let .Some(w) = std.hot.try_box_take<rules.World>(race) else { return 0 }
     defer { std.hot.box_put<rules.World>(race, move w) }
-    std.hot.box_new<Outing>(Outing { trip: rules.Trip.start(move n, mut w, if gear == 2 { rules.Gear.Grapple } else { rules.Gear.Plank }), guide: rules.Guide.new(1) })
+    std.hot.box_new<Outing>(Outing { trip: rules.Trip.start(rules.Island.make(seed, hard), mut w, if gear == 2 { rules.Gear.Grapple } else { rules.Gear.Plank }), guide: rules.Guide.new(1) })
 }
 
 @export("island_end")

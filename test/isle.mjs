@@ -9,12 +9,12 @@ export async function open() {
   const give = v => { const b = typeof v === 'string' ? new TextEncoder().encode(v) : v; new Uint8Array(e.memory.buffer).set(b, given); return b.length }
   const take = n => { if (n > ROOM) throw new Error('too long'); return new TextDecoder().decode(new Uint8Array(e.memory.buffer, text, n)) }
   /** An island, exactly as the page gets it. */
-  const make = (seed, hard) => { const h = e.island_open(seed, hard), island = JSON.parse(take(e.island_text(h, text, ROOM))); return { h, island } }
+  const make = (seed, hard) => JSON.parse(take(e.island_text(seed, hard, text, ROOM)))
   /** A trip. `change` may alter the level first. */
   function trip(seed, hard, gear, { pests = true } = {}) {
-    const { h, island } = make(seed, hard), n = give(JSON.stringify(island.level)), race = e.race_open(given, n, seed, 1, pests ? 1 + island.lairs.length : 1)
+    const island = make(seed, hard), n = give(JSON.stringify(island.level)), race = e.race_open(given, n, seed, 1, pests ? 1 + island.lairs.length : 1)
     if (!race) throw new Error(`island ${seed}/${hard} was refused`)
-    const t = e.island_start(h, race, gear)
+    const t = e.island_start(seed, hard, race, gear)
     const read = () => {
       const n = e.island_read(t, out, 4096), v = new Float32Array(e.memory.buffer, out, n), [secs, water, coins, over, boat, robbed, pieces, count, shells] = v
       return { secs, water, coins, over, boat, robbed, pieces: Array.from({ length: pieces }, (_, i) => { const [at, by, since, x, y, z] = v.subarray(HEAD + i * PIECE, HEAD + i * PIECE + PIECE); return { at, by, since, x, y, z } }), pests: Array.from({ length: count }, (_, i) => { const [who, mind, left, holds] = v.subarray(HEAD + pieces * PIECE + i * PEST); return { who, mind, left, holds } }), shells }

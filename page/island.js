@@ -21,18 +21,18 @@ const taken = size => size && size <= TEXT ? new TextDecoder().decode(new Uint8A
 
 /** Makes an island. It can start any number of trips. `level` is what the rules accepted. */
 export function makeIsland(seed, hard) {
-  wake(); const open = () => rules.island_open(seed, hard), first = open(), island = JSON.parse(taken(rules.island_text(first, text, TEXT))); rules.island_close(first)
+  wake(); const island = JSON.parse(taken(rules.island_text(seed, hard, text, TEXT)))
   const { level, start } = game.load.bytes(bytes(JSON.stringify(island.level)))
-  const trip = (gear, options) => new Trip(start({ seed, people: 1, total: 1 + island.lairs.length }), island, level, open(), gear, options)
+  const trip = (gear, options) => new Trip(start({ seed, people: 1, total: 1 + island.lairs.length }), island, level, gear, options)
   // Behind the menu, a guide shows what the island is like.
   return { level, island, trip, start: options => options.people ? start(options) : trip(1 + seed % 2, { guide: 1 }) }
 }
 
 /** A trip has the same shape as a race with one racer in it. Pests are kept apart, because a race would draw them as racers. */
 class Trip {
-  constructor(race, island, level, handle, gear, { guide = null, own = null } = {}) {
+  constructor(race, island, level, gear, { guide = null, own = null } = {}) {
     Object.assign(this, race, { race, island, level, guide, own, drawn: 0, pests: [], poses: island.lairs.map((_, i) => new Pose(i)) })
-    this.outing = rules.island_start(handle, race.handle, gear); this.read()
+    this.outing = rules.island_start(island.seed, island.hard, race.handle, gear); this.read()
     this.scene = buildTrip(game.detail, this, game.cast.racers[0].userData.b); game.screen.scene.add(this.scene.root)
   }
   wish(...at) { this.race.wish(...at) }
