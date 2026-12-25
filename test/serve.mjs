@@ -4,7 +4,7 @@ import http from 'node:http'
 import path from 'node:path'
 
 const site = path.resolve(import.meta.dirname, '../build/site')
-const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.css': 'text/css' }
+const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' }
 
 /** Answers only on this computer. */
 export async function serve(port = 0) {

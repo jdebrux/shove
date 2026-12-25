@@ -12,7 +12,7 @@ pub struct Course { pub id: str, pub bytes: std.bytes.Bytes }
 pub struct Site { pub files: Vec<File> = [], pub courses: Vec<Course> = [] }
 
 priv fn type_of(path: str) -> str {
-    if path.ends_with(".html") { "text/html; charset=utf-8" } else if path.ends_with(".js") { "text/javascript" } else if path.ends_with(".css") { "text/css" } else if path.ends_with(".json") { "application/json" } else if path.ends_with(".wasm") { "application/wasm" } else { "application/octet-stream" }
+    if path.ends_with(".html") { "text/html; charset=utf-8" } else if path.ends_with(".js") { "text/javascript" } else if path.ends_with(".css") { "text/css" } else if path.ends_with(".json") { "application/json" } else if path.ends_with(".wasm") { "application/wasm" } else if path.ends_with(".svg") { "image/svg+xml" } else if path.ends_with(".jpg") { "image/jpeg" } else { "application/octet-stream" }
 }
 
 pub fn Site.load(root: str) -> Site needs { std.sys.Fs } fails { std.sys.IoError } {
