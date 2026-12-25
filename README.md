@@ -26,6 +26,20 @@ Gates block the way. Stand on the pad in front to open one, then run through bef
 
 The rules are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. The page draws them with three.js.
 
+## Island trips
+
+Choose **Island trip** on the menu, pick one of three islands and what to bring, then press **Set off**. You start on a jetty with an empty boat behind you.
+
+- Walk into loot to pick it up. You can carry three pieces, and any number of shells. With full hands, a stranger piece takes the place of your plainest.
+- The tide rises three times. The bar at the top left shows when, and a horn sounds 15 seconds before. The first two cover the low paths. The last covers the way home.
+- Stand in the yellow ring by the boat to leave whenever you like. That puts your haul in your stash. If the last tide catches you first, the sea takes the haul, but never the gear you brought.
+- Monkeys chase whoever is carrying something, and hide what they snatch in their nest. Goats stand in a row across a bridge. Pots leap at where you are heading. Shove any of them to get your things back.
+- The arrow at the top left points to the boat, and a balloon floats over it.
+
+Two trips that bring something home open the next kind of island, up to the fifth. The stash lists every piece you own. What makes a piece odd does nothing yet.
+
+The address names the island, such as `#trip=26.1` for seed 26 at hardness 1, so a friend can try the same one.
+
 ## Setup
 
 You need Node, Blood 0.0.22 in `~/.blood`, and LLVM with LLD for WebAssembly builds.
@@ -73,6 +87,7 @@ npm test        # every check, after a build
 | `page/net.js` | The page's side of an online race: guessing ahead, and going back when a guess was wrong |
 | `page/modes/` | One file for each way to play. `page/modes.js` lists them and says what one can do |
 | `page/editor/` | The course editor. `parts.js` lists every part, and `route.js` works out the way round |
+| `rules/island*.blood`, `page/island*.js` | Islands, trips, pests and the stash |
 | `page/places/` | One file for each place a course can be set in |
 | `test/` | Checks that native and WebAssembly agree, and that rivals finish. `checks/` holds browser checks, and `extra/` any that need no browser |
 | `docs/` | The plan, and what has been decided |
@@ -135,7 +150,7 @@ A course longer than 400 metres is a long one. Its rivals bunch up and go after 
 
 ## Making a place
 
-Copy a file in `page/places/`, then list it in `page/world.js`. A place says how each part looks, and `around` fills in the backdrop. A place with `space` has no sea, `sea` gives a different one, and `fall` says what the page shows when someone falls. `page/site.js` finds free space for it around any course, so a place MUST NOT use fixed positions near the track.
+Copy a file in `page/places/`, then list it in `page/world.js`. A place says how each part looks, and `around` fills in the backdrop. A place with `space` has no sea, `sea` gives a different one, and `fall` says what the page shows when someone falls. `top` and `ramp` give the ground its own look, and `shore` adds edges that the tide covers. `page/site.js` finds free space for it around any course, so a place MUST NOT use fixed positions near the track.
 
 ## Rules to keep
 
