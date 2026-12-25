@@ -38,6 +38,7 @@ export default {
       const { all, pages: [a, b] } = await meet(server.url, 2)
       assert.deepEqual(await people(a), ['gull (you), chooses the course', 'crab']); assert.deepEqual(await people(b), ['gull, chooses the course', 'crab (you)'])
       assert.ok(await b.isDisabled('#play'), 'only the first person in can start'); assert.match(await a.textContent('#online-news'), /The crab joined/)
+      assert.equal(await b.textContent('#online-news'), 'You are in with the gull. The gull starts the race.'); assert.equal(await b.$eval('#play', e => getComputedStyle(e).opacity), '1', 'words on a button that waits can be read')
       await b.click('#online-bring button >> nth=1'); await all[0].snap('online-room'); await all[1].snap('online-guest')
       await a.click('#play'); await Promise.all([a, b].map(p => racing(p).then(() => pilot(p)))); await go(a)
       assert.equal(await a.evaluate(() => shove.race.racers[1].gear[0]), 2, 'people race with what they picked'); assert.ok(await a.isHidden('#pause'))

@@ -9,3 +9,4 @@
 #online-people li{padding:4px 10px;border:2px solid var(--ink);border-radius:10px}#online-people b{text-transform:capitalize}#online-people .away{border-style:dashed}
 #online-tracks button:disabled{opacity:1;cursor:default}#online-tracks button:disabled:not([aria-pressed=true]){color:#6c6480}
 #online-signal{align-self:center;padding:2px 10px;border-radius:8px;font-size:15px;font-weight:600;color:var(--ink);background:var(--yellow)}#online-signal[data-now=lost]{color:#fff;background:#b3201a}
+#intro:has(#panel-online:not([hidden])) #play:disabled{opacity:1;color:var(--ink);background:none;cursor:default}

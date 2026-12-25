@@ -67,16 +67,20 @@ function notice() {
     else if (p.away && was.here) lines.push(`${The(i)} dropped out. A rival has taken over until they are back.`)
     else if (p.here && was.away) lines.push(`${The(i)} is back.`)
   })
+  else {
+    const others = now.flatMap((p, i) => i !== room.seat && (p.here || p.away) ? [the(i)] : [])
+    lines.push(`You are in${others.length ? ` with ${new Intl.ListFormat('en-GB').format(others)}` : ''}.`, room.lead === room.seat ? 'Send your friends the link or the code.' : `${The(room.lead)} starts the race.`)
+  }
   if (before && before.lead !== room.lead) lines.push(room.lead === room.seat ? 'You choose the course now.' : `${The(room.lead)} chooses the course now.`)
-  before = { people: now, lead: room.lead }
   if (!lines.length) return
-  say(lines.join(' ')); if (race) game.tell(lines.join(' '), '', 3.5)
+  const back = !before; before = { people: now, lead: room.lead }
+  say(lines.join(' ')); if (race && !back) game.tell(lines.join(' '), '', 3.5)
 }
 
 function meet(begin) {
   room?.shut(); before = null; stepped = false; if (race) game.menu()
   const mine = room = new Room(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/online`, {
-    welcome() { if (race?.signal === 'lost') game.tell('You are back in the race.', 'good'); if (!before) say('You are in. Send your friends the link or the code.'); save(); address(`room=${room.code}`); show() },
+    welcome() { if (race?.signal === 'lost') game.tell('You are back in the race.', 'good'); save(); address(`room=${room.code}`); show() },
     room() {
       notice(); show()
       if (chosen() && !game.playing && game.pick.course !== room.course) look()
@@ -88,7 +92,7 @@ function meet(begin) {
       if (!same) stepped = false
       show(); if (chosen() && !stepped) await enter()
     },
-    lost() { if (race) game.tell('Connection lost. Trying to get back in…', 'bad', 8); say('Connection lost. Trying to get back in…') },
+    lost() { before = null; if (race) game.tell('Connection lost. Trying to get back in…', 'bad', 8); say('Connection lost. Trying to get back in…') },
     out(why) { if (room !== mine) return; room = null; if (why !== WHY.NOWHERE) save(); address(game.pick.course); say(SAID[why] ?? 'You left the room.'); if (race) game.menu(); show() },
   })
   begin(room); show()

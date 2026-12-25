@@ -36,6 +36,18 @@ npm install
 npx playwright install chromium   # only for the browser checks
 ```
 
+## Racing friends
+
+```sh
+npm run online   # builds, then plays at http://127.0.0.1:4174
+```
+
+Choose **Online**, then **Make a room**. Send the link or the 8-letter code to up to five friends. Rivals fill the empty places. Whoever made the room chooses the course and starts. If they leave, the next person takes over.
+
+To try it alone, open the link in a second window. A window keeps its place in the room when it is reloaded or loses the network for up to 2 minutes, and a rival runs for it meanwhile.
+
+The server answers only to this computer. `build/online build/site 4174 https://example.org` also lets in pages from that address, for a proxy on this computer that passes them on. The proxy MUST add encryption.
+
 ## Commands
 
 ```sh
@@ -44,7 +56,7 @@ npm start       # plays it at http://127.0.0.1:4173
 npm test        # every check, after a build
 ```
 
-`node test/play.mjs keys,phone` runs only those browser checks. `FREE=1 node test/play.mjs cost` measures frame time. Worktrees take turns to run browser checks, so one may wait for another.
+`node test/play.mjs keys,phone` runs only those browser checks. `FREE=1 node test/play.mjs cost` measures frame time. `node test/online-load.mjs 100` measures how hard 100 full rooms work the race server. Worktrees take turns to run browser checks, so one may wait for another.
 
 `build/race levels/pier.json 7 3600` runs race number 7 for 3600 ticks. It prints a fingerprint, then each racer's finish tick, falls and shoves.
 
@@ -55,8 +67,10 @@ npm test        # every check, after a build
 | `rules/` | The race itself: movement, hazards, rivals, and level checks. Shared by every other part |
 | `web/` | What the page can call |
 | `race/` | The command-line runner |
+| `server/` | The race server: the site, rooms, and everyone's wishes on one port |
 | `levels/` | Levels, as data |
 | `page/` | Drawing, camera, controls and sound |
+| `page/net.js` | The page's side of an online race: guessing ahead, and going back when a guess was wrong |
 | `page/modes/` | One file for each way to play. `page/modes.js` lists them and says what one can do |
 | `page/places/` | One file for each place a course can be set in |
 | `test/` | Checks that native and WebAssembly agree, and that rivals finish. `checks/` holds browser checks, and `extra/` any that need no browser |
@@ -100,6 +114,9 @@ Copy a file in `page/places/`, then list it in `page/world.js`. A place says how
 - The same level, seed and wishes MUST always give the same race. The rules MUST NOT read a clock, the network, or any randomness but the seed.
 - People, rivals and the network all act through the same `Wish`, so none can do what the others cannot.
 - Every wish is packed by `Wish.pack` before the rules see it, so a race can be replayed anywhere from its wishes.
+- `World.become` copies a whole race. A field of `World` MUST NOT have a default, so that the compiler catches one it leaves out.
+- The race server trusts no message. It MUST check who sent it, how long it is, how often they come, and what that seat may do.
+- Only the race server decides what happened online. A page guesses, and MUST NOT announce a result until the server has sent it.
 - Gear opens routes and causes trouble. It MUST NOT make anyone run faster or jump higher.
 - Every piece of gear belongs to whoever brought it. It MUST NOT be copied or lost, whoever carries it.
 - A crowd can take turns to hold a gate, so every gate MUST have a way round that needs no gear.
