@@ -137,7 +137,7 @@ test "going back returns a racer to their save point" {
 
 /// One flat floor, 60 m across, with `more` on it.
 priv fn yard(more: str) -> Level fails { BadLevel } {
-    Level.load(raw("{\"name\":\"Yard\",\"sea\":-5,\"finish\":1,\"blocks\":[{\"x0\":-30,\"x1\":30,\"z0\":-30,\"z1\":30,\"y\":0}],\"route\":[{\"x\":0,\"z\":20,\"save\":true},{\"x\":0,\"z\":-20}],${more}}"))?
+    Level.load(raw("{\"name\":\"Yard\",\"sea\":-5,\"finish\":1,\"blocks\":[{\"x0\":-30,\"x1\":30,\"z0\":-30,\"z1\":30,\"y\":0}],\"route\":[{\"x\":0,\"z\":20,\"save\":true},{\"x\":0,\"z\":-20},{\"x\":0,\"z\":-24}],${more}}"))?
 }
 
 /// One person at a spot in a yard, with the countdown already over.

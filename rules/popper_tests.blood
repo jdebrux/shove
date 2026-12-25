@@ -45,8 +45,8 @@ test "rivals get past rows of poppers" (seed: u64) {
     for i in 0..9 { if i > 0 { row.push(",") }; let x = i.to_i32() * 6 - 24 + (if i % 3 == 1 { 1 } else { 0 }); row.push("{\"x\":${x},\"z\":0,\"y\":0,\"radius\":1.3,\"rate\":1.9,\"phase\":${i % 4}}") }
     let w = World.new(yard("\"poppers\":[${row}]")?, seed.to_u32(), 0, 6)
     let knocked: u32 = 0
-    for _ in 0..620 { w.step(); for e in w.events { if e.cue == KNOCKED && w.racers[e.who.to_u64()].z > -6.0 { knocked += 1 } } }
-    for r in w.racers { assert r.z < -8.0 }
+    for _ in 0..900 { w.step(); for e in w.events { if e.cue == KNOCKED && w.racers[e.who.to_u64()].z > -6.0 { knocked += 1 } } }
+    for r in w.racers { assert r.finish > 0 && r.finish < 700 }
     assert knocked < 20
 }
 
