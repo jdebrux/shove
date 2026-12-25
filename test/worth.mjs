@@ -4,6 +4,7 @@ import fs from 'node:fs'
 
 const [file = 'levels/station.json', races = 60] = process.argv.slice(2), level = JSON.parse(fs.readFileSync(file)), { route, finish } = level
 const lines = execFileSync('build/race', ['worth', file, String(races)], { encoding: 'utf8', maxBuffer: 1 << 28 }).trim().split('\n').map(l => l.split(' '))
+if (!lines.some(l => l[0] === 'pack')) throw Error(lines.join(' ').replaceAll(',', ' '))
 const mid = (a, at = 0.5) => [...a].sort((x, y) => x - y)[Math.floor(a.length * at)] ?? NaN, mean = a => a.reduce((x, y) => x + y, 0) / a.length, s = (v, n = 1) => v.toFixed(n), bad = []
 const must = (ok, text) => ok || bad.push(text)
 console.log(`${file}, ${races} races of each kind, in seconds`)

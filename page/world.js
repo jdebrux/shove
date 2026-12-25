@@ -8,9 +8,10 @@ import pier from './places/pier.js'
 import city from './places/city.js'
 import peaks from './places/peaks.js'
 import station from './places/station.js'
+import toys from './places/toys.js'
 
 /** To add a place, write a file like these and list it here. */
-export const PLACES = [pier, city, peaks, station]
+export const PLACES = [pier, city, peaks, station, toys]
 const CLOUDS = [[-90, 58, -216, 11], [24, 74, -246, 13], [120, 60, -226, 11], [-170, 84, -236, 14], [70, 40, -256, 7], [-60, 50, 274, 11], [40, 62, 304, 13], [220, 60, 64, 13], [-220, 64, 4, 13]]
 
 /** Builds a level in a place. `q` scales how many facets curves get. */
