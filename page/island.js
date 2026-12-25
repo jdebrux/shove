@@ -67,7 +67,7 @@ class Trip {
   get haul() { return this.pieces.filter(p => p.at === AT.HAUL).sort((a, b) => a.since - b.since) }
   /** Adds the haul to the stash. The trip hands it over once. Returns false if there is nothing to hand over. */
   bank() {
-    const now = JSON.stringify(stash.now), size = rules.island_bank(this.outing, given, give(now), text, TEXT), next = taken(size); if (!next) return false
+    stash.catchUp(); const now = JSON.stringify(stash.now), size = rules.island_bank(this.outing, given, give(now), text, TEXT), next = taken(size); if (!next) return false
     stash.now = JSON.parse(next); return stash.save()
   }
 }
@@ -77,10 +77,12 @@ export const stash = {
   now: { version: 1, coins: 0, next: 1, hauls: 0, loot: [] },
   /** What to tell the player about how loading or saving went, or nothing. */
   news: '',
+  /** The text this tab last read or wrote. */
+  last: null,
   load() {
     wake(); let saved = null
     try { saved = localStorage[KEPT] ?? null } catch { this.news = 'This browser will not let the game save. Your loot lasts until you close the page.' }
-    if (saved === null) return
+    this.last = saved; if (saved === null) return
     const sound = taken(rules.island_stash(given, give(saved), text, TEXT))
     if (sound) { this.now = JSON.parse(sound); return }
     // An older broken copy is worth no less than this one, so each gets its own name.
@@ -88,7 +90,9 @@ export const stash = {
     this.now = JSON.parse(taken(rules.island_rescue(given, give(saved), text, TEXT))); this.save()
     const { loot, coins } = this.now; this.news = `Your saved stash was damaged. ${loot.length || coins ? `${loot.length} ${loot.length === 1 ? 'piece' : 'pieces'} and ${coins} shells were saved.` : 'Nothing in it could be read.'} The damaged copy is kept as “${aside}”.`
   },
-  save() { try { localStorage[KEPT] = JSON.stringify(this.now); return true } catch { this.news = 'This browser would not save your stash. It lasts until you close the page.'; return false } },
+  /** Another tab may have saved since, and this one MUST NOT undo that. */
+  catchUp() { try { const saved = localStorage[KEPT]; if (!saved || saved === this.last) return; const sound = taken(rules.island_stash(given, give(saved), text, TEXT)); if (sound) { this.now = JSON.parse(sound); this.last = saved } } catch {} },
+  save() { try { const next = JSON.stringify(this.now); localStorage[KEPT] = next; this.last = next; return true } catch { this.news = 'This browser would not save your stash. It lasts until you close the page.'; return false } },
   /** Three islands to choose from, the hardest open, and how many more trips open the next. */
   offers(seed) {
     wake(); const size = give(JSON.stringify(this.now)), n = rules.island_offers(given, size, seed, out, 16), v = [...new Uint32Array(rules.memory.buffer, out, n)], [reach, until] = v.splice(-2)

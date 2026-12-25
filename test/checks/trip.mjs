@@ -61,6 +61,12 @@ export default {
     const { heard, over } = await run(page, 2e4); assert.equal(heard.filter(c => c === 46).length, 3, 'three warnings'); assert.equal(heard.filter(c => c === 47).length, 3, 'three tides'); assert.equal(over, 2)
     await page.waitForSelector('#end:not([hidden])'); await snap('trip-tide'); assert.equal(await text(page, '#place'), 'The tide got you'); assert.match(await text(page, '#sum'), /^The sea took .+\. Your grapple is safe\.$/); assert.deepEqual(await saved(page), own); assert.deepEqual(wrong, [])
   },
+  /** Loot that another tab brought home in the meantime is kept. */
+  async 'two-tabs'() {
+    const { page, wrong } = await open(undefined, '#trip=3.1'), other = { version: 1, coins: 5, next: 3, hauls: 4, loot: [{ id: 2, gear: 'Grapple', quirk: 'Sticky', seed: 77 }] }
+    await go(page, 0); await page.evaluate(other => { localStorage.shoveStash = JSON.stringify(other) }, other); const { over, haul } = await run(page, 9e3), stash = await saved(page)
+    assert.equal(over, 1); assert.ok(haul.length); assert.deepEqual(stash.loot[0], other.loot[0]); assert.equal(stash.loot.length, 1 + haul.length); assert.equal(stash.hauls, 5); assert.deepEqual(wrong, [])
+  },
   /** A stash that cannot be read is kept, and whatever is whole in it is saved. */
   async 'broken-stash'() {
     const { page, wrong, snap } = await open(), again = async v => { await page.evaluate(v => { localStorage.shoveStash = v }, v); await page.reload(); await page.waitForFunction(() => !document.getElementById('play').disabled); await page.click('[data-mode="trip"]') }
