@@ -12,6 +12,11 @@ async function tour(course, spots, options) {
   for (const [stretch, at] of spots) {
     await page.evaluate(m => { const { race, chase } = shove, me = race.racers[0]; for (let i = 0; i < 18000 && me.along < m - 5 && !me.finish; i++) race.step(); chase.cut(me.face, me.y) }, at)
     await page.waitForFunction(m => shove.race.racers[0].along > m || shove.race.racers[0].finish, at, { timeout: 30000 }); await snap(`${name}-${stretch}`)
+    // What springs out of the floor MUST be drawn where the rules have it.
+    if (/pistons|stamps/.test(stretch)) {
+      const seen = await page.evaluate(async () => { const { view, race } = shove, tops = []; let worst = 0; for (let i = 0; i < 90; i++) { await new Promise(requestAnimationFrame); view.poppers.forEach((g, k) => { const up = (g.position.y - g.userData.y) / g.userData.high; tops.push(up); const now = race.poppers[k]; worst = Math.max(worst, Math.min(...now) - up, up - Math.max(...now)) }) } return { worst, low: Math.min(...tops), high: Math.max(...tops) } })
+      assert.ok(seen.worst < 0.05 && seen.low < 0.05 && seen.high > 0.95, `poppers are drawn where they are: ${JSON.stringify(seen)}`)
+    }
     // The line at the side MUST show where everyone is.
     const line = await page.evaluate(() => { const box = document.getElementById('progress'), r = box.getBoundingClientRect(), all = [...box.querySelectorAll('svg:not(.flag)')].map(s => { const b = s.getBoundingClientRect(); return { x: b.x, right: b.right, y: b.y + b.height / 2 } }); return { seen: box.checkVisibility(), me: (r.bottom - all[0].y) / r.height, all, low: r.bottom, high: r.top, true: shove.race.racers[0].along } })
     assert.ok(line.seen && line.all.length === 6 && line.me > was, `the line moves on at ${stretch}`); assert.ok(line.all.every(m => m.x >= 0 && m.right < (options ? 200 : 260) && m.y > line.high - 4 && m.y < line.low + 4), 'everyone is on it'); was = line.me
