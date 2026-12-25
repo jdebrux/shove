@@ -1,5 +1,6 @@
 // Works out the way round many courses, and races rivals round them. Every rival MUST finish every one.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { rules } from '../course.mjs'
 import { planOf, routed, stepsOf } from '../../page/editor/made.js'
 import { KEYS, rowOf } from '../../page/editor/parts.js'
@@ -45,20 +46,40 @@ for (let k = 0; k < CHAINS; k++) {
 }
 assert.ok(far >= CHAINS / 8, 'long courses were tried too')
 
+// The game's own courses, with the way round worked out again. One has a save point and a turn just after a leap from a raft.
+for (const [id, races] of [['pier', 10], ['switchback', 30], ['station', 3], ['toys', 3]]) fine(routed(JSON.parse(fs.readFileSync(`levels/${id}.json`))), id, races)
+
+/** Someone runs ahead and holds a gate shut for as long as the rules let them. Returns how many rivals went past the end of it, on foot. */
+function held(level) {
+  const [g] = level.gates, pad = g.bolts, [u, v] = g.x1 - g.x0 > g.z1 - g.z0 ? ['x', 'z'] : ['z', 'x'], line = (g[v + 0] + g[v + 1]) / 2, course = load.bytes(bytesOf(level)); let round = 0
+  for (let k = 1; k <= 12; k++) {
+    const r = course.start({ seed: k, people: 1, total: 6 }), me = r.racers[0], side = r.racers.map(m => Math.sign(m[v] - line)); let since = 0; r.auto(0, true)
+    for (let i = 0; i < 60 * 90 && !r.racers.every(m => m === me || m.finish); i++) {
+      const x = pad.x - me.x, z = pad.z - me.z, far = Math.hypot(x, z); if (far < 7) { r.auto(0, false); since ||= i }
+      if (since) r.wish(0, far > 0.3 ? x / Math.max(far, 1) : 0, far > 0.3 ? z / Math.max(far, 1) : 0, {}); r.step()
+      r.racers.forEach((m, n) => { const now = Math.sign(m[v] - line); if (now !== side[n] && n && !m.out && Math.abs(m.y - g.y) < 2 && (m[u] < g[u + 0] || m[u] > g[u + 1])) round++; side[n] = now })
+    }
+    assert.ok(since, 'someone held the gate'); const stuck = r.racers.filter(m => m !== me && !m.finish); assert.deepEqual(stuck.map(m => `${m.x | 0},${m.z | 0}`), [], `rivals were stuck behind a gate in ${JSON.stringify(level)}`); r.close()
+  }
+  return round
+}
+let round = 0; for (const ids of [['gated', 'straight'], ['up', 'gated', 'right'], ['left', 'gated', 'jump']]) { const many = held(join(ids)); assert.ok(many > 3, `${ids}: only ${many} went round a shut gate`); round += many }
+
 // What the buttons beside a problem do MUST put it right.
 const gap = routed({ ...empty(), blocks: [...empty().blocks, { x0: -7, x1: 7, z0: -50, z1: -26, y: 0 }], steps: [{ kind: 'start', x: 0, z: 3 }, { kind: 'finish', x: 0, z: -45 }] })
 const gate = o => routed({ ...empty(), blocks: [{ x0: -6, x1: 6, z0: -40, z1: 8, y: 0 }], gates: [{ x0: -6, x1: 6, z0: -15.3, z1: -14.7, y: 0, opens: { x: 2, z: -10 }, bolts: { x: -2, z: -20 }, ...o }], steps: [{ kind: 'start', x: 0, z: 3 }, { kind: 'finish', x: 0, z: -35 }] })
 const sunk = routed({ ...empty(), blocks: [{ x0: -7, x1: 7, z0: -30, z1: 8, y: -6 }] })
+assert.ok(problems(sunk).some(w => w.stop && /under the water/.test(w.text)))
 const backwards = gate({ opens: { x: 2, z: -20 }, bolts: { x: -2, z: -10 } })
 for (const [name, broken] of [['Fill the gap', gap], ['Make a way round', gate()], ['Turn it round', backwards], ['Lower the water', sunk]]) {
   let level = broken, tries = 0; assert.ok(problems(level).some(w => w.fix?.name === name), `${name} is offered`)
   // Turning a gate round can show that it needs a way round as well.
   for (let w; (w = problems(level).find(w => w.fix)); tries++) { assert.ok(tries < 3, `${name} never ends`); level = routed(w.fix.make(level)) }
-  fine(level, name)
+  fine(level, name); if (level.gates) assert.ok(held(level) > 3, `${name}: rivals go round the gate`)
 }
 assert.equal(planOf(gate()).detours.length, 0); assert.ok(stepsOf(gap).length === 2)
 
 // A page can load and race levels all day.
 const { memory } = load.rules, level = join(['jump', 'gated', 'bar']), turn = () => { for (let i = 0; i < 1500; i++) load.bytes(bytesOf(level)).start({ seed: i, people: 1, total: 6 }).close() }
 turn(); const size = memory.buffer.byteLength; turn(); assert.equal(memory.buffer.byteLength, size, 'loading levels again and again uses no more memory')
-console.log(`ok   editor routes: ${gaps} gaps at their widest, ${CHAINS} courses up to ${longest | 0} m, ${raced} rivals all finished with ${fell} falls`)
+console.log(`ok   editor routes: ${gaps} gaps at their widest, ${CHAINS} courses up to ${longest | 0} m, ${raced} rivals all finished with ${fell} falls, and ${round} went round a shut gate`)

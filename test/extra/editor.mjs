@@ -69,6 +69,9 @@ for (let round = 0; round < 24; round++) {
   assert.equal(made.level, start); assert.deepEqual(made.level, { ...was, steps: stepsOf(was) }, 'undoing everything gives back the first course'); assert.deepEqual(first, was, 'nothing is changed in place')
   while (made.redo() !== null) back--; assert.equal(back, 0); assert.equal(made.level, last)
 }
+// Taking away all that can be taken away leaves what the editor does not know, wherever it was in its list.
+const mixed = { ...example(), ...strange }; mixed.props = [{ kind: 'Arch', x: 0, z: 0 }, { kind: 'Statue', x: 1, z: 1 }, { kind: 'Tower', x: 9, z: 0 }]; mixed.blocks = [{ look: 'Glass', x0: 0, x1: 1, z0: 0, z1: 1, y: 9 }, ...mixed.blocks]
+const bare = removed(mixed, KEYS.flatMap(k => (mixed[k] ?? []).map((_, i) => named(k, i)))); assert.deepEqual([bare.props, bare.blocks], [[mixed.props[1]], [mixed.blocks[0]]]); assert.deepEqual(stepsOf(bare).map(s => s.kind), ['start', 'finish']); for (const k in strange) assert.deepEqual(bare[k], strange[k])
 // A course can be too big to race, and a change can be too big to make.
 const posts = many => Array.from({ length: many }, (_, i) => ({ x: i % 40 * 3 - 60, z: 60 + (i / 40 | 0) * 3, radius: 1, top: 1 })), full = new Made(example())
 assert.ok(full.change({ ...full.level, posts: posts(1990) })); assert.ok(problems(full.level).some(w => w.stop && /too many pieces/.test(w.text))); assert.equal(accepted(full.level), null)
