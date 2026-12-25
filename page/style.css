@@ -10,8 +10,7 @@ kbd{display:inline-block;font:700 15px/1 var(--plain);padding:7px 9px;border-rad
 /* Buttons. A `main` one is what a screen is for. */
 button{font:700 17px/1.15 var(--plain);color:var(--ink);background:var(--soft);border:0;border-radius:999px;min-height:48px;padding:0 20px;cursor:pointer}
 button:hover{filter:brightness(1.05)}button:disabled{cursor:default}
-/* Chunky, so that they look like things to press. */
-.tile,.card,.main,#settings,.back,#menu header h1{box-shadow:0 6px 0 var(--deep)}:is(.tile,.card,.main,#settings,.back):active:not(:disabled){translate:0 4px;box-shadow:0 2px 0 var(--deep)}.main:disabled{box-shadow:none}
+:is(.tile,.card,.main,#settings,.back):active:not(:disabled){scale:.97}
 :focus-visible,.pad :focus{outline:4px solid var(--deep);outline-offset:3px;box-shadow:0 0 0 3px var(--paper)}
 .main{display:block;width:100%;min-height:60px;padding:10px 24px;font:400 22px/1.1 var(--fat);color:var(--paper);background:var(--ink)}
 .main.soft{color:var(--ink);background:var(--soft)}.main.pop{color:var(--deep);background:var(--pop)}.main.plain{color:var(--ink);background:var(--paper)}.main:disabled{color:var(--deep);background:none}
@@ -25,7 +24,7 @@ button:hover{filter:brightness(1.05)}button:disabled{cursor:default}
 .screen{min-height:100%;display:flex;flex-direction:column;gap:16px;padding:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
 .screen>header{display:flex;align-items:center;gap:14px}.screen>header h1{font-size:26px;overflow-wrap:anywhere}
 /* A full screen floats over a race. It keeps to the edges, and every word on it sits on something solid. */
-.screen:not(.aside)>header{margin-bottom:auto}.screen:not(.aside)>header h1{padding:9px 22px 11px;border-radius:999px;background:var(--paper)}.screen:not(.aside) .back{background-color:var(--paper)}.aside>header h1,.aside .back{box-shadow:none}
+.screen:not(.aside)>header{margin-bottom:auto}.screen:not(.aside)>header h1{padding:9px 22px 11px;border-radius:999px;background:var(--paper)}.screen:not(.aside) .back{background-color:var(--paper)}
 #own{justify-items:stretch}#own h2{justify-self:start;padding:8px 20px;border-radius:999px;background:var(--paper)}
 .back{flex:none;width:56px;height:56px;padding:0;border-radius:50%;background:var(--soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232350d8' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12H5M11 5l-7 7 7 7'/%3E%3C/svg%3E") center/26px no-repeat}
 /* One that stands aside leaves the race in view. */
@@ -51,7 +50,7 @@ button:hover{filter:brightness(1.05)}button:disabled{cursor:default}
 .card img,.card canvas{width:100%;height:clamp(78px,13vh,130px);object-fit:cover;background:var(--soft)}
 .card b{font:400 clamp(14px,10cqw,21px)/1.08 var(--fat);color:var(--ink);margin-top:9px;overflow-wrap:anywhere}.card b,.card span{margin-inline:16px}
 .card.ink,.card.pop{justify-content:flex-end;padding-top:14px}.card.ink{background:var(--ink);color:var(--paper)}.card.ink b{color:inherit}.card.pop{background:var(--pop)}.card.ink img,.card.pop img{height:clamp(70px,14vh,150px);margin:auto 0;object-fit:contain;background:none}
-.card[aria-current=true]{box-shadow:inset 0 0 0 5px var(--ink),0 6px 0 var(--deep)}.card[aria-current=true] img,.card[aria-current=true] canvas{clip-path:inset(5px 5px 0 round 23px 23px 0 0)}
+.card[aria-current=true]{box-shadow:inset 0 0 0 5px var(--ink)}.card[aria-current=true] img,.card[aria-current=true] canvas{clip-path:inset(5px 5px 0 round 23px 23px 0 0)}
 #own{display:grid;gap:14px}
 
 /* Getting ready. */
