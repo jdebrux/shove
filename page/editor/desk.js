@@ -1,7 +1,7 @@
 // The editor on the page: its buttons, its panels, and what each one does.
 import { PLACES } from '../world.js'
 import { SCHEMES } from '../looks.js'
-import { draw, el, sheet } from './bits.js'
+import { draw, el, fill, sheet } from './bits.js'
 import { floorAt } from './ground.js'
 import { Hands } from './hands.js'
 import { trimmed } from './names.js'
@@ -9,7 +9,7 @@ import { Made, added, centre, lifted, moved, named, part, planOf, removed, route
 import { PARTS, TABS } from './parts.js'
 import { problems } from './problems.js'
 import { SETS, empty, example, extended, laid } from './sets.js'
-import { grip, snap, tidy } from './shapes.js'
+import { clamp, grip, snap, tidy } from './shapes.js'
 import { Stage } from './stage.js'
 import { store } from './store.js'
 import { told, trial } from './trial.js'
@@ -23,6 +23,13 @@ const LESSONS = [
   ['done', 'That is all there is to it! It is saved as you go. “Course” has sharing, colours and more.'],
 ]
 
+/** Draws a step's pin on its picture, looking as it does on the course. A dot with arrows is a place to go through. */
+function marked(canvas, text) {
+  const c = canvas.getContext('2d'), r = 21, m = canvas.width / 2; c.lineWidth = 5; c.strokeStyle = '#231a3b'
+  if (!text) { c.lineWidth = 9; c.strokeStyle = '#5b27e0'; c.beginPath(); c.moveTo(18, 96); c.quadraticCurveTo(24, 58, m, m); c.quadraticCurveTo(88, 52, 94, 20); c.moveTo(80, 32); c.lineTo(94, 18); c.lineTo(104, 36); c.stroke(); c.lineWidth = 7 }
+  c.beginPath(); c.arc(m, m, text ? r : 13, 0, 7); c.fillStyle = text ? '#ffc93c' : '#fff'; c.fill(); c.stroke(); if (text) { c.fillStyle = '#231a3b'; c.font = '26px "Lilita One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, m, m + 1) }
+}
+
 export class Desk {
   /** `on` has `leave()`, `test(level, spot)` and `share(level)`. */
   constructor(game, on) {
@@ -35,7 +42,7 @@ export class Desk {
   /** Starts on a course. `id` is where it is saved, or null if it is new. */
   open(level, id = null) {
     this.made = new Made(level); this.id = id; this.tool = this.ghost = this.preview = null; this.marks = []; this.tale = null; this.halt?.(); this.stage.level = floorAt(level, stepsOf(level)[0].x, stepsOf(level)[0].z)?.y ?? 0
-    if (id) store.chosen(id); else this.save(); this.pictures = null; this.changed(); this.stage.goal.yaw = this.stage.eye.yaw = 0; this.measure(); this.fit(true); this.cursor = { ...stepsOf(level)[0] }
+    if (id) store.chosen(id); else this.save(); this.pictures = null; this.changed(); this.stage.goal.yaw = this.stage.eye.yaw = 0; this.measure(); this.fit(true); this.unseen = !this.on_now; this.cursor = { ...stepsOf(level)[0] }
   }
   save() { const id = store.save(this.id, this.level); if (id) this.id = id; else this.say('There is no room left on this device. Use “Share”, then “Save as a file”, to keep this course.', 'bad'); this.on.saved?.() }
   /** Makes a change, and saves it. Returns whether it could. */
@@ -95,7 +102,7 @@ export class Desk {
     if (!this.change(next.level, next.ids, `add ${tool.name.toLowerCase()}`, 'added')) return; this.pick(this.picked, false); this.say(`Added: ${tool.name}.`)
   }
   /** Joins a ready-made piece on to the end. */
-  extend(set) { const next = extended(this.level, set); this.tool = this.ghost = null; if (!this.change(next.level, next.ids, `add ${set.name.toLowerCase()}`, 'added')) return; this.show(next.ids, true); this.say(`Added: ${set.name}. The finish is now at the end of it.`) }
+  extend(set) { const next = extended(this.level, set); this.tool = this.ghost = null; if (!this.change(next.level, [], `add ${set.name.toLowerCase()}`, 'added')) return; this.show(next.ids, true); this.say(`Added: ${set.name}.`); this.tell('The finish is now at the end of it.'); $('view').focus({ preventScroll: true }) }
   drop() { this.tool = this.ghost = this.last = null; this.preview = null; this.stage.show(this.level, this.look); this.draw() }
 
   // Finding things.
@@ -136,11 +143,13 @@ export class Desk {
   finer() { this.step = this.step === 1 ? 0.5 : 1; this.draw(); this.say(this.step === 1 ? 'Things move by whole metres.' : 'Things move by half a metre.') }
   tip() { const t = this.stage.goal.tilt; this.stage.look({ tilt: t > 1.3 ? 0.45 : t > 0.7 ? 1.56 : 0.95 }) }
   /** Shows or hides the whole editor. */
-  enter(on) { this.on_now = on; this.root.hidden = !on; this.stage.enter(on); document.body.classList.toggle('making', on); if (on) { this.changed(); this.measure(); $('view').setAttribute('aria-label', 'Your course from above. Use the arrow keys to move about, Enter to pick, and N for the next thing.'); $('view').setAttribute('role', 'application'); $('view').focus({ preventScroll: true }) } else { this.halt?.(); $('view').removeAttribute('role'); $('view').setAttribute('aria-label', 'The race, seen from behind your racer') } }
+  enter(on) { this.on_now = on; this.root.hidden = !on; this.stage.enter(on); document.body.classList.toggle('making', on); if (on) { this.changed(); this.measure(); if (this.unseen) { this.unseen = false; this.fit(true) } $('view').setAttribute('aria-label', 'Your course from above. Use the arrow keys to move about, Enter to pick, and N for the next thing.'); $('view').setAttribute('role', 'application'); $('view').focus({ preventScroll: true }) } else { this.halt?.(); $('view').removeAttribute('role'); $('view').setAttribute('aria-label', 'The race, seen from behind your racer') } }
   /** Finds how much of the screen the panels leave free. */
   measure() {
     const pad = { left: 0, right: 0, top: $('d-top').getBoundingClientRect().bottom, bottom: 0 }; for (const id of ['d-side', 'd-pick']) { const r = $(id).getBoundingClientRect(); if (!r.width) continue; if (r.width > innerWidth * 0.6) pad.bottom = Math.max(pad.bottom, innerHeight - r.top); else if (r.left < innerWidth / 2) pad.left = r.right; else pad.right = innerWidth - r.left }
     const h = $('d-hint').getBoundingClientRect(); if (h.width) pad.top = h.bottom; this.stage.pad = pad
+    const v = $('d-view').getBoundingClientRect(); this.clear = v.height > v.width ? v.left : innerWidth - pad.right
+    this.root.style.setProperty('--from', `${pad.left}px`); this.root.style.setProperty('--to', `${this.clear}px`)
   }
 
   /** Brings every panel up to date. */
@@ -148,29 +157,29 @@ export class Desk {
     const { level, picked, tool } = this, stop = this.wrong.filter(w => w.stop).length
     $('d-name').textContent = level.name; $('d-step').textContent = this.step === 1 ? '1 m' : '½ m'; $('d-step').setAttribute('aria-label', `Things move by ${this.step === 1 ? 'one metre' : 'half a metre'}. Change it`); $('d-undo').disabled = !this.made.past.length; $('d-redo').disabled = !this.made.next.length
     const tabs = [...TABS, { id: 'course', name: 'Course' }]
-    $('d-tabs').replaceChildren(...tabs.map(t => el('button', { data: { tab: t.id }, aria: { pressed: t.id === this.tab }, on: () => { this.tab = t.id; this.draw(); $('d-body').scrollTo(0, 0); [...$('d-tabs').children].find(b => b.getAttribute('aria-pressed') === 'true')?.focus() } }, t.name, t.id === 'course' && this.wrong.length ? el('i', { className: 'd-count', textContent: this.wrong.length, aria: { label: `${this.wrong.length} to look at` } }) : null)))
+    fill($('d-tabs'), ...tabs.map(t => el('button', { data: { tab: t.id }, aria: { pressed: t.id === this.tab }, on: () => { this.tab = t.id; this.draw(); $('d-body').scrollTo(0, 0); [...$('d-tabs').children].find(b => b.getAttribute('aria-pressed') === 'true')?.focus() } }, t.name, t.id === 'course' && this.wrong.length ? el('i', { className: 'd-count', textContent: this.wrong.length, aria: { label: `${this.wrong.length} to look at` } }) : null)))
     $('d-body').className = this.tab === 'course' ? 'd-about' : 'd-cards'; const keep = $('d-body').scrollTop, side = $('d-body').scrollLeft
-    if (!$('d-body').contains(document.activeElement) || this.tab !== 'course' || document.activeElement.id !== 'd-title') $('d-body').replaceChildren(...(this.tab === 'course' ? this.about(stop) : this.cards()))
+    if (!$('d-body').contains(document.activeElement) || this.tab !== 'course' || document.activeElement.id !== 'd-title') fill($('d-body'), ...(this.tab === 'course' ? this.about(stop) : this.cards()))
     $('d-body').scrollTop = keep; $('d-body').scrollLeft = side
     $('d-pick').hidden = !picked.length; if (picked.length) this.settings(); this.root.classList.toggle('d-picking', picked.length > 0)
     this.hint(tool); this.measure(); this.pins(); this.outline()
   }
   cards() {
     const all = this.tab === 'sets' ? SETS : PARTS.filter(r => r.tab === this.tab && !r.only)
-    this.picture(); return all.map(t => { const c = this.pictures.get(t.id); return el('button', { className: 'd-card', data: { part: t.id }, aria: { pressed: this.tool === t, label: `${t.name}. ${t.about}` }, on: () => this.tool === t ? this.drop() : this.arm(t) }, c, el('span', { textContent: t.name }), el('small', { textContent: t.about })) })
+    this.picture(); const lead = this.tab === 'way' ? [el('p', { className: 'd-lead', textContent: 'Your course already has a start and a finish. Tap one to pick it, then drag it.' })] : []; return lead.concat(all.map(t => { const c = this.pictures.get(t.id); return el('button', { className: 'd-card', data: { part: t.id }, aria: { pressed: this.tool === t, label: `${t.name}. ${t.about}` }, on: () => this.tool === t ? this.drop() : this.arm(t) }, c, el('span', { textContent: t.name }), el('small', { textContent: t.about })) }))
   }
   /** Takes a picture of everything that can be added, in the course's own place and colours. */
   picture() {
     const key = this.look.place + this.look.scheme; if (this.pictures?.key === key) return
     const all = [...SETS, ...PARTS], levels = all.map(t => {
-      const base = { sea: -30, finish: 1, route: [{ x: 900, z: 900 }, { x: 901, z: 900 }], blocks: [] }, list = t.parts ? laid(t, { x: 0, y: 0, z: 0, turn: 0 }) : [[t.key, t.make({ x: 0, y: 0, z: 0 })]], level = { ...base }
+      const base = { sea: t.key === 'props' && t.id !== 'arch' ? 0 : -30, finish: 1, route: [{ x: 900, z: 900 }, { x: 901, z: 900 }], blocks: [] }, list = t.parts ? laid(t, { x: 0, y: 0, z: 0, turn: 0 }) : [[t.key, t.make({ x: 0, y: 0, z: 0 })]], level = { ...base }
       for (const [k, p] of list) if (k !== 'steps') level[k] = [...level[k] ?? [], p]
       const boxes = list.filter(([k]) => k !== 'steps').map(([k, p]) => PARTS.find(r => r.key === k && (!r.is || r.is(p))).shape.box(p)), b = boxes.length ? boxes.reduce((a, c) => ({ x0: Math.min(a.x0, c.x0), x1: Math.max(a.x1, c.x1), y0: Math.min(a.y0, c.y0), y1: Math.max(a.y1, c.y1), z0: Math.min(a.z0, c.z0), z1: Math.max(a.z1, c.z1) })) : { x0: -4, x1: 4, y0: 0, y1: 4, z0: -4, z1: 4 }
-      if (t.sits || t.key === 'steps' || t.key === 'curves') level.blocks = [...level.blocks, { x0: b.x0 - 1.5, x1: b.x1 + 1.5, z0: b.z0 - 1.5, z1: b.z1 + 1.5, y: 0, look: 'Deck' }]
-      if (t.key === 'steps') { level.route = [{ x: 0, z: 4, save: true }, { x: 0, z: 0, save: true }, { x: 0, z: -4 }]; level.finish = 2; if (t.id === 'finish') level.route = [{ x: 0, z: 4 }, { x: 0, z: 0 }]; if (t.id === 'finish') level.finish = 1; if (t.id === 'bend') level.route[1].save = false }
+      if (t.sits || t.key === 'steps' || t.key === 'curves' || t.id === 'arch') level.blocks = [...level.blocks, { x0: b.x0 - 1.5, x1: b.x1 + 1.5, z0: b.z0 - 1.5, z1: b.z1 + 1.5, y: 0, look: 'Deck' }]
       return { level, box: b }
     })
     const shots = this.stage.pictures(levels, this.look); this.pictures = new Map(all.map((t, i) => [t.id, shots[i]])); this.pictures.key = key; for (const c of shots) c.setAttribute('aria-hidden', 'true')
+    marked(this.pictures.get('save'), '1'); marked(this.pictures.get('bend'))
   }
   about(stop) {
     const { level, wrong } = this, many = (label, list, key) => el('div', { className: 'd-ask' }, el('span', { textContent: label }), el('div', { className: 'd-many', aria: { role: 'group', label } }, ...list.map(o => el('button', { aria: { pressed: level[key] === o.id }, on: () => this.change({ ...level, [key]: o.id, ...(key === 'place' && { colours: PLACES.find(p => p.id === o.id).scheme }) }, this.picked, 'change the look', '') }, o.name))))
@@ -195,15 +204,15 @@ export class Desk {
     })
     if (one?.id === 'save' || one?.id === 'bend') { const [, i] = split(picked[0]), n = level.steps.length, shift = by => { const steps = level.steps.toSpliced(i, 1).toSpliced(i + by, 0, p); this.change({ ...level, steps }, [named('steps', i + by)], 'change the order') }; asks.push(el('div', { className: 'd-row' }, el('button', { disabled: i < 2, on: () => shift(-1) }, 'Earlier'), el('button', { disabled: i > n - 3, on: () => shift(1) }, 'Later'))) }
     const focus = $('d-pick').contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent : null, near = this.wrong.filter(w => w.id && picked.includes(w.id))
-    $('d-pick').replaceChildren(el('header', {}, el('h2', { textContent: one ? title(level, picked[0]) : `${picked.length} things` }), el('button', { icon: 'close', className: 'd-plain', aria: { label: 'Done with this' }, on: () => { this.pick([]); $('view').focus({ preventScroll: true }) } })), ...near.map(w => el('p', { className: 'd-stop', textContent: w.text })),
+    fill($('d-pick'), el('header', {}, el('h2', { textContent: one ? title(level, picked[0]) : `${picked.length} things` }), el('button', { icon: 'close', className: 'd-plain', aria: { label: 'Done with this' }, on: () => { this.pick([]); $('view').focus({ preventScroll: true }) } })), ...near.map(w => el('p', { className: 'd-stop', textContent: w.text })),
       el('div', { className: 'd-acts' }, ...(flat ? [] : [act('higher', 'Higher', 'Page Up'), act('lower', 'Lower', 'Page Down')]), ...(one?.key === 'steps' ? [] : [act('turn', 'Turn', 'T')]), ...(fixed ? [] : [act('copy', 'Copy', 'C'), act('bin', 'Delete', 'Delete')])), one && !this.short() ? el('p', { className: 'd-say', textContent: one.about }) : null, ...asks)
     if (focus) [...$('d-pick').querySelectorAll('button')].find(b => !b.disabled && (b.getAttribute('aria-label') ?? b.textContent) === focus)?.focus()
   }
   short() { return innerHeight < 500 }
   hint(tool) {
-    const h = $('d-hint'), lesson = !store.taught && this.lesson !== undefined ? LESSONS[this.lesson] : null; h.hidden = !tool && !lesson; if (h.hidden) return h.replaceChildren()
-    if (tool) h.replaceChildren(el('p', { textContent: tool.parts ? 'Tap where it goes, or' : tool.shape.drag ? 'Tap where it goes, or drag out its size.' : 'Tap where it goes.' }), tool.parts ? el('button', { id: 'd-end', className: 'd-main', on: () => this.extend(tool) }, 'Add to the end') : null, el('button', { on: () => this.drop() }, 'Cancel'))
-    else h.replaceChildren(el('p', {}, el('b', { textContent: `Step ${this.lesson + 1} of ${LESSONS.length}. ` }), lesson[1]), el('button', { id: 'd-skip', on: () => { this.lesson = 3; this.learn('done') } }, this.lesson === 3 ? 'Got it' : 'Skip'))
+    const h = $('d-hint'), lesson = !store.taught && this.lesson !== undefined ? LESSONS[this.lesson] : null; h.hidden = !tool && !lesson; if (h.hidden) return fill(h, )
+    if (tool) fill(h, el('p', { textContent: tool.parts ? 'Tap where it goes, or' : tool.shape.drag ? 'Tap where it goes, or drag out its size.' : 'Tap where it goes.' }), tool.parts ? el('button', { id: 'd-end', className: 'd-main', on: () => this.extend(tool) }, 'Add to the end') : null, el('button', { on: () => this.drop() }, 'Cancel'))
+    else fill(h, el('p', {}, el('b', { textContent: `Step ${this.lesson + 1} of ${LESSONS.length}. ` }), lesson[1]), el('button', { id: 'd-skip', on: () => { this.lesson = 3; this.learn('done') } }, this.lesson === 3 ? 'Got it' : 'Skip'))
   }
   visit(w) { if (w.id) this.pick([w.id]); this.stage.look({ x: w.x, z: w.z, far: Math.min(this.stage.goal.far, 42) }); this.tell(w.text) }
   mend(w) { const next = w.fix.make(this.level); if (!next) return this.say(w.fix.sorry ?? 'That needs doing by hand.', 'bad'); if (this.change(next, this.picked, w.fix.name.toLowerCase())) this.say('Fixed. Undo puts it back.', 'good') }
@@ -219,9 +228,18 @@ export class Desk {
     if (one?.key === 'steps') { const { route, finish, owner } = planOf(level), [, k] = split(picked[0]); for (const n of [k - 1, k]) { const legs = route.map((r, i) => i).filter(i => i < finish && owner[i] === n); if (!legs.length) continue; const a = route[legs[legs.length >> 1]], b = route[legs[legs.length >> 1] + 1]; pin('pull', (a.x + b.x) / 2, (a.z + b.z) / 2, { data: { leg: n }, tabIndex: -1, aria: { label: 'Drag to send racers another way' } }) } }
     this.wrong.slice(0, 12).forEach((w, i) => { if (w.x === undefined) return; const open = i === 0 || this.shown === w.text, b = pin('oops', w.x, w.z, { title: w.text, aria: { label: w.text }, on: () => { this.shown = w.text; this.visit(w) } }, draw('warn'), open ? el('span', { textContent: w.text }) : null); b.classList.toggle('d-open', open); b.classList.toggle('d-stop', !!w.stop) })
     this.marks.forEach(m => pin('mark', m.x, m.z, { title: m.text, aria: { label: m.text }, on: () => this.say(m.text) }, el('span', { textContent: m.short })))
-    $('d-pins').replaceChildren(...out); this.stick()
+    fill($('d-pins'), ...out); this.stick()
   }
-  stick() { const { stage } = this, level = this.preview ?? this.level; for (const s of this.stuck ?? []) { const y = floorAt(level, s.x, s.z)?.y ?? stage.level, at = stage.onScreen(s.x, y, s.z); s.b.hidden = at.behind || at.x < -40 || at.y < -40 || at.x > innerWidth + 40 || at.y > innerHeight + 40; s.b.style.transform = `translate(${at.x.toFixed(1)}px,${at.y.toFixed(1)}px) translate(-50%,${s.b.classList.contains('d-open') ? '-130%' : '-50%'})` } }
+  stick() {
+    const { stage } = this, { pad } = stage, level = this.preview ?? this.level
+    for (const s of this.stuck ?? []) {
+      const y = floorAt(level, s.x, s.z)?.y ?? stage.level, at = stage.onScreen(s.x, y, s.z), open = s.b.classList.contains('d-open')
+      s.b.hidden = at.behind || at.x < -40 || at.y < -40 || at.x > innerWidth + 40 || at.y > innerHeight + 40; if (s.b.hidden) continue
+      // Words MUST stay where they can be read, even if what they are about is near the edge.
+      if (open) { s.wide ||= s.b.offsetWidth / 2; s.high ||= s.b.offsetHeight; at.x = clamp(at.x, pad.left + s.wide + 6, this.clear - s.wide - 6); at.y = Math.max(at.y, pad.top + s.high * 1.3 + 6) }
+      s.b.style.transform = `translate(${at.x.toFixed(1)}px,${at.y.toFixed(1)}px) translate(-50%,${open ? '-130%' : '-50%'})`
+    }
+  }
   outline() {
     const { stage } = this, level = this.preview ?? this.level, ids = this.ghost?.ids ?? this.picked, list = []
     for (const id of ids) { const r = row(level, id); if (!r || r.key === 'steps' && !this.ghost) continue; const box = stage.box(level, id); list.push({ box }); if (r.reach && ids.length === 1) list.push({ box: { ...box, ...r.reach(part(level, id)) }, dashed: true, ink: '#ffffff' }) }
@@ -238,10 +256,10 @@ export class Desk {
   courses() {
     const go = (level, id) => { this.open(level, id); this.pick([], false) }
     sheet('My courses', shut => {
-      const list = el('div', { className: 'd-list' }), fill = () => list.replaceChildren(...store.list().map(c => el('div', { className: 'd-course' }, el('button', { className: 'd-go', aria: { pressed: c.id === this.id }, on: () => { const l = this.on.read(store.text(c.id)); if (!l) return this.say('That course is damaged, and will not open.', 'bad'); go(l, c.id); shut() } }, c.name, c.id === this.id ? el('small', { textContent: 'open now' }) : null),
-        el('button', { icon: 'copy', aria: { label: `Copy ${c.name}` }, on: () => { const l = this.on.read(store.text(c.id)); if (l) { store.save(null, { ...l, name: trimmed(`${l.name} 2`) }); store.chosen(this.id); this.on.saved?.(); fill() } } }), el('button', { icon: 'bin', aria: { label: `Delete ${c.name}` }, on: () => { store.remove(c.id); this.on.saved?.(); if (c.id === this.id) { const next = store.list().map(c => [this.on.read(store.text(c.id)), c.id]).find(([l]) => l); next ? go(...next) : go(example()) } fill() } }))),
-        ...store.bin().slice(0, 1).map(c => el('button', { id: 'd-back', icon: 'undo', on: () => { store.restore(c.id); this.on.saved?.(); fill() } }, `Bring back “${c.name}”`)))
-      fill(); const name = () => { const n = store.list().length + 1; return n > 1 ? `My course ${n}` : 'My course' }
+      const list = el('div', { className: 'd-list' }), refill = () => fill(list, ...store.list().map(c => el('div', { className: 'd-course' }, el('button', { className: 'd-go', aria: { pressed: c.id === this.id }, on: () => { const l = this.on.read(store.text(c.id)); if (!l) return this.say('That course is damaged, and will not open.', 'bad'); go(l, c.id); shut() } }, c.name, c.id === this.id ? el('small', { textContent: 'open now' }) : null),
+        el('button', { icon: 'copy', aria: { label: `Copy ${c.name}` }, on: () => { const l = this.on.read(store.text(c.id)); if (l) { store.save(null, { ...l, name: trimmed(`${l.name} 2`) }); store.chosen(this.id); this.on.saved?.(); refill() } } }), el('button', { icon: 'bin', aria: { label: `Delete ${c.name}` }, on: () => { store.remove(c.id); this.on.saved?.(); if (c.id === this.id) { const next = store.list().map(c => [this.on.read(store.text(c.id)), c.id]).find(([l]) => l); next ? go(...next) : go(example()) } refill() } }))),
+        ...store.bin().slice(0, 1).map(c => el('button', { id: 'd-back', icon: 'undo', on: () => { store.restore(c.id); this.on.saved?.(); refill() } }, `Bring back “${c.name}”`)))
+      refill(); const name = () => { const n = store.list().length + 1; return n > 1 ? `My course ${n}` : 'My course' }
       return [list, el('h3', { textContent: 'Start a new one' }), el('div', { className: 'd-row' }, el('button', { id: 'd-new', on: () => { go(example(name())); shut() } }, 'From a small example'), el('button', { id: 'd-blank', on: () => { go(empty(name())); shut() } }, 'From nothing'), el('button', { on: () => { shut(); this.on.pickFile() } }, 'From a file')),
         el('h3', { textContent: 'Start from one of ours' }), el('div', { className: 'd-row' }, ...this.game.list.map(c => el('button', { on: async () => { const { level } = await this.game.load.url(c.id + '.json'); go(routed({ ...level, name: trimmed(`My ${level.name}`) })); shut() } }, c.name)))]
     })

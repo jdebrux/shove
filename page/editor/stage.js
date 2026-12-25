@@ -15,7 +15,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 const FLAT = { glslVersion: T.GLSL3, transparent: true, depthWrite: false }
 const GRID = new T.ShaderMaterial({ ...FLAT, uniforms: { mid: { value: new T.Vector3() }, far: { value: 60 } },
   vertexShader: 'out vec3 w; void main(){ vec4 p = modelMatrix*vec4(position, 1.); w = p.xyz; gl_Position = projectionMatrix*viewMatrix*p; }',
-  fragmentShader: 'uniform vec3 mid; uniform float far; in vec3 w; out vec4 c; float l(float v, float s){ float a = v/s, f = fwidth(a); return (1. - smoothstep(f*.6, f*1.5, abs(fract(a + .5) - .5)))*(1. - smoothstep(.12, .35, f)); } void main(){ float a = max(max(l(w.x, 1.), l(w.z, 1.))*.32, max(l(w.x, 5.), l(w.z, 5.))*.7); c = vec4(.11, .16, .42, a*(1. - smoothstep(far*.6, far, distance(w, mid)))); }' })
+  fragmentShader: 'uniform vec3 mid; uniform float far; in vec3 w; out vec4 c; float l(float v, float s){ float a = v/s, f = fwidth(a); return (1. - smoothstep(f*.6, f*1.5, abs(fract(a + .5) - .5)))*(1. - smoothstep(.12, .35, f)); } void main(){ float a = max(max(l(w.x, 1.), l(w.z, 1.))*.16, max(l(w.x, 5.), l(w.z, 5.))*.4); c = vec4(.11, .16, .42, a*(1. - smoothstep(far*.6, far, distance(w, mid)))); }' })
 // Edges are as wide on screen from near or far. `kind` 1 is dashed, for the space something sweeps.
 const EDGES = () => new T.ShaderMaterial({ ...FLAT, side: T.DoubleSide, depthTest: false, uniforms: { size: { value: new T.Vector3(1, 1, 1) }, ink: { value: new T.Color() }, kind: { value: 0 } },
   vertexShader: 'uniform vec3 size; out vec3 p; void main(){ p = position*size; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); }',

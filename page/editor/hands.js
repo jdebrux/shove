@@ -21,12 +21,14 @@ export class Hands {
     const { desk } = this, { stage } = desk; desk.keyed = false; this.down.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (this.down.size === 2) { this.cancel(); const [a, b] = this.down.values(); this.pinch = { far: Math.hypot(a.x - b.x, a.y - b.y), turn: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, goal: { ...stage.goal } }; return }
     if (this.down.size > 2) return
-    const hit = pin ? null : stage.hit(e.clientX, e.clientY, desk.level), d = this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, hit, kind: 'pan', add: e.shiftKey, at: stage.spot(e.clientX, e.clientY) }
+    // A finger that slides the view often starts on a pin, so there a pin has to be picked before it can be dragged.
+    const idle = pin?.id && e.pointerType === 'touch' && !desk.picked.includes(pin.id) ? pin.id : null; if (idle || desk.tool) pin = null
+    const hit = idle && !desk.tool ? { id: idle } : pin ? null : stage.hit(e.clientX, e.clientY, desk.level), d = this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, hit, kind: 'pan', add: e.shiftKey, at: stage.spot(e.clientX, e.clientY) }
     if (e.button === 2 || e.button === 0 && e.altKey) d.kind = 'spin'
     else if (e.button === 1) d.kind = 'pan'
     else if (pin) { d.pin = pin; d.kind = pin.id ? 'step' : pin.leg !== undefined ? 'pull' : pin.side === 'move' ? 'carry' : 'size'; if (pin.id && !desk.picked.includes(pin.id)) { desk.pick([pin.id]) } d.level = desk.level }
     else if (desk.tool) d.kind = desk.tool.shape?.drag ? 'draw' : 'place'
-    else if (hit.id && desk.picked.includes(hit.id) && !(row(desk.level, hit.id).floor && !row(desk.level, hit.id).sits)) d.kind = 'carry'
+    else if (!idle && hit.id && desk.picked.includes(hit.id) && !(row(desk.level, hit.id).floor && !row(desk.level, hit.id).sits)) d.kind = 'carry'
     if (d.kind === 'carry') { const b = centre(desk.level, desk.picked), y = pin ? null : stage.box(desk.level, hit.id).y0; d.high = y ?? stage.level; d.at = stage.spot(e.clientX, e.clientY, d.high); d.from = b }
     d.look = { ...stage.goal }
   }

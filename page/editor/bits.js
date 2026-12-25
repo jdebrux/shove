@@ -8,13 +8,17 @@ export function el(tag, { data, aria, on, icon, ...rest } = {}, ...kids) {
   const e = Object.assign(document.createElement(tag), rest)
   for (const k in data) e.dataset[k] = data[k]; for (const k in aria) e.setAttribute(k === 'role' ? k : 'aria-' + k, aria[k])
   if (on) e.addEventListener('click', on); if (tag === 'button') e.type = 'button'
-  if (icon) e.append(draw(icon)); e.append(...kids.filter(k => k !== null && k !== undefined && k !== false)); return e
+  if (icon) e.append(draw(icon)); e.append(...real(kids)); return e
 }
+/** The page writes `null` out as a word, so anything left out MUST go first. */
+const real = kids => kids.filter(k => k !== null && k !== undefined && k !== false)
+/** Swaps everything inside an element. */
+export const fill = (e, ...kids) => e.replaceChildren(...real(kids))
 export function draw(name) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ico'); p.setAttribute('d', ICONS[name]); s.append(p); return s }
 /** A box over everything, which Esc closes. `kids` is given a way to close it. */
 export function sheet(title, kids, onClose) {
   // One at a time, or closing the top one would show a stale one.
   document.querySelectorAll('dialog[open]').forEach(o => o.close())
-  const d = el('dialog', { className: 'd-sheet' }), shut = () => d.close(); d.append(el('header', {}, el('h2', { textContent: title }), el('button', { className: 'd-plain', icon: 'close', aria: { label: 'Close' }, on: shut })), ...kids(shut))
+  const d = el('dialog', { className: 'd-sheet' }), shut = () => d.close(); d.append(el('header', {}, el('h2', { textContent: title }), el('button', { className: 'd-plain', icon: 'close', aria: { label: 'Close' }, on: shut })), ...real(kids(shut)))
   d.addEventListener('close', () => { d.remove(); onClose?.() }); document.body.append(d); d.showModal(); d.querySelector('.d-main')?.focus(); return d
 }

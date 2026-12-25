@@ -57,7 +57,7 @@ export default {
   async 'make-touch'() {
     const { page, wrong, snap } = await make(PHONE), cdp = await page.context().newCDPSession(page), touch = (type, ...p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p.map(([x, y], id) => ({ x, y, id })) }), slide = async (a, b) => { await touch('touchStart', a); for (let i = 1; i <= 5; i++) await touch('touchMove', [a[0] + (b[0] - a[0]) * i / 5, a[1] + (b[1] - a[1]) * i / 5]); await touch('touchEnd') }
     await page.tap('[data-tab=course]'); await page.tap('#d-mine'); await page.tap('#d-blank'); await page.tap('[data-tab=sets]')
-    for (const id of ['jump', 'bar']) { await page.tap(`[data-part=${id}]`); await page.tap('#d-end'); await page.waitForTimeout(100); await page.tap('#d-pick [aria-label="Done with this"]') } await snap('make-phone')
+    for (const id of ['jump', 'bar']) { await page.tap(`[data-part=${id}]`); await page.tap('#d-end') } await snap('make-phone')
     let l = await level(page); assert.equal(count(l, 'spinners'), 1); assert.equal(count(l, 'ramps'), 1)
     // One finger slides the course, and two zoom it. Neither changes anything.
     const look = () => page.evaluate(() => ({ ...shove.mode.desk.stage.goal })), a = await look(); await slide([200, 400], [200, 300]); const b = await look(); assert.ok(b.z > a.z + 1, 'a finger slides it')
@@ -76,7 +76,7 @@ export default {
     await page.focus('#play'); await reach(/^Make$/); await press('Enter'); await press('Shift+Tab'); while (await page.evaluate(() => document.activeElement.id !== 'play')) await press('Shift+Tab'); await press('Enter'); await page.waitForSelector('#d-side')
     await reach(/^Course/); await press('Enter'); await reach(/^My courses$/); await press('Enter'); await reach(/^From nothing$/); await press('Enter')
     await reach(/^Ready-made/); await press('Enter'); await reach(/^Jump\./); await press('Enter'); assert.match(await told(), /^Jump\. .*arrow keys.*Enter/); await reach(/^Add to the end$/); await press('Enter')
-    await press('Escape'); assert.equal(await page.evaluate(() => document.activeElement.id), 'view', 'back on the grid'); let l = await level(page); assert.equal(count(l, 'ramps'), 1)
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'view', 'back on the grid'); let l = await level(page); assert.equal(count(l, 'ramps'), 1)
     // A pillar, moved, made wider and put in place.
     await reach(/^Extras$/); await press('Enter'); await reach(/^Pillar\./); await press('Enter', 'ArrowLeft', 'ArrowLeft', 'ArrowUp'); await press('Enter'); l = await level(page); assert.equal(count(l, 'posts'), 1); const { x, z } = l.posts[0]
     await press('ArrowRight'); assert.match(await told(), /metres (ahead of|behind) the start/); await press('ArrowUp', 'g', 'ArrowUp'); l = await level(page); assert.deepEqual([l.posts[0].x, l.posts[0].z], [x + 1, z - 1.5], 'by whole metres, then by half'); await press('g')
@@ -121,5 +121,39 @@ export default {
     await page.evaluate(() => { localStorage.shoveCourses = '{"all":[{"id":"../../","name":5},{"id":"aaaaaa","name":"Broken"}],"open":"aaaaaa"}'; localStorage['shoveCourse.aaaaaa'] = '{"name":' }); await page.goto(url + '?b#%zz'); await ready(page); await page.click('[data-mode=make]'); await page.click('#play'); assert.equal((await level(page)).name, 'My course')
     const half = pier(); half.route[0].x = 400; await page.evaluate(v => { location.hash = 'level=' + v }, packed(half)); await page.waitForSelector('#d-guest'); assert.ok(!await page.isVisible('#d-play'), 'nobody can play an unfinished course'); await page.click('#d-change'); await page.click('[data-tab=course]'); assert.match(await page.textContent('#d-wrong'), /The start is over the water/)
     assert.deepEqual(wrong.filter(w => !/ERR_|Failed to load/.test(w)), [])
+  },
+  /** Every button can be seen, read and pressed, whatever the screen, in every state of the editor. */
+  async 'make-layout'() {
+    await Promise.all([[360, 640], [390, 844], [667, 375], [844, 390], [820, 1180]].map(async ([width, height]) => {
+      const { page, wrong, snap } = await make({ ...PHONE, viewport: { width, height } }), size = `${width}x${height}`
+      const fine = async state => {
+        await page.waitForTimeout(80)
+        const bad = await page.evaluate(() => {
+          const out = [], root = document.querySelector('dialog[open]') ?? document.getElementById('desk'), name = b => b.id || b.getAttribute('aria-label') || b.textContent.slice(0, 30)
+          for (const b of root.querySelectorAll('button, input')) {
+            if (!b.checkVisibility() || b.closest('#d-pins')) continue; b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const r = b.getBoundingClientRect()
+            if (r.height < 43.5 || r.width < 43.5) out.push(`${name(b)} is ${r.width | 0} by ${r.height | 0}`)
+            if (b.localName === 'button' && b.scrollWidth > b.clientWidth + 1) out.push(`${name(b)} is too narrow for its words`)
+            for (const [x, y] of [[0.12, 0.5], [0.88, 0.5], [0.5, 0.12], [0.5, 0.88]]) { const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y); if (!top || top !== b && !b.contains(top)) { out.push(`${name(b)} is under ${top ? top.id || top.className || top.localName : 'the edge of the screen'}`); break } }
+          }
+          // Text has to stand out from whatever is painted behind it.
+          const light = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }, rgb = t => t.match(/[\d.]+/g).map(Number)
+          for (const e of root.querySelectorAll('*')) {
+            if (!e.checkVisibility() || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) || e.closest('.d-unseen')) continue
+            let p = e, back; while (p) { const c = rgb(getComputedStyle(p).backgroundColor); if (c[3] !== 0) { back = c; break } p = p.parentElement } if (!back) { out.push(`${name(e)} has nothing behind its words`); continue }
+            const a = light(rgb(getComputedStyle(e).color).slice(0, 3)), b = light(back.slice(0, 3)), k = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); if (k < 4.5) out.push(`${name(e)}: contrast ${k.toFixed(1)}`)
+          }
+          if (document.documentElement.scrollWidth > innerWidth) out.push('the page is wider than the screen')
+          return out
+        }); assert.deepEqual(bad, [], `${state} at ${size}`)
+      }
+      const tab = async id => { await page.evaluate(id => document.querySelector(`[data-tab=${id}]`).scrollIntoView({ inline: 'nearest' }), id); await page.tap(`[data-tab=${id}]`) }
+      await snap(`make-${size}-first`); await fine('the first step'); for (const id of ['ground', 'danger', 'things', 'way', 'course']) { await tab(id); await fine(id) }
+      await tab('sets'); await page.tap('[data-part=gated]'); await snap(`make-${size}-armed`); await fine('holding a piece'); await page.tap('#d-end'); await snap(`make-${size}-added`); await fine('just after adding')
+      for (const id of ['gates:0', 'steps:0', 'ramps:0', 'spinners:0', 'blocks:0']) { await page.evaluate(id => { shove.mode.desk.pick([id]); shove.mode.desk.show([id]) }, id); await fine(`${id} picked`); if (id === 'gates:0') { await page.waitForTimeout(600); await snap(`make-${size}-picked`) } }
+      await page.evaluate(() => { const { desk } = shove.mode; desk.change({ ...desk.level, blocks: desk.level.blocks.filter(b => b.look !== 'Path').toSpliced(2, 1), name: 'A very long name for a course, as long as it can' }, [], 'break it') }); await tab('course'); await fine('problems'); await page.waitForTimeout(500); await snap(`make-${size}-problems`)
+      await page.tap('#d-mine'); await fine('my courses'); await snap(`make-${size}-mine`); await page.keyboard.press('Escape'); await tab('course'); await page.tap('#d-share'); await page.waitForSelector('#d-file'); await fine('sharing'); await page.keyboard.press('Escape')
+      assert.deepEqual(wrong, []); await page.close()
+    }))
   },
 }
