@@ -14,7 +14,7 @@ async function tour(course, spots, options) {
     await page.waitForFunction(m => shove.race.racers[0].along > m || shove.race.racers[0].finish, at, { timeout: 30000 }); await snap(`${name}-${stretch}`)
     // What springs out of the floor MUST be drawn where the rules have it.
     if (/pistons|stamps/.test(stretch)) {
-      const seen = await page.evaluate(async () => { const { view, race } = shove, tops = []; let worst = 0; for (let i = 0; i < 90; i++) { await new Promise(requestAnimationFrame); view.poppers.forEach((g, k) => { const up = (g.position.y - g.userData.y) / g.userData.high; tops.push(up); const now = race.poppers[k]; worst = Math.max(worst, Math.min(...now) - up, up - Math.max(...now)) }) } return { worst, low: Math.min(...tops), high: Math.max(...tops) } })
+      const seen = await page.evaluate(async () => { const { view, race } = shove, tops = []; let worst = 0; for (let i = 0; i < 90; i++) { await new Promise(requestAnimationFrame); view.poppers.forEach((g, k) => { const up = (g.position.y - g.userData.y) / g.userData.high; tops.push(up); const { was, now } = race.poppers[k]; worst = Math.max(worst, Math.min(was, now) - up, up - Math.max(was, now)) }) } return { worst, low: Math.min(...tops), high: Math.max(...tops) } })
       assert.ok(seen.worst < 0.05 && seen.low < 0.05 && seen.high > 0.95, `poppers are drawn where they are: ${JSON.stringify(seen)}`)
     }
     // The line at the side MUST show where everyone is.

@@ -38,6 +38,25 @@ test "a short course leaves people where they are" {
     assert w.racers[0].leg == 0
 }
 
+test "a robbed rival goes for the thief, but only on a long course" {
+    let after: Vec<f32> = []
+    for finish in [6u32, 3] {
+        let l = hairpin()?.level
+        l.finish = finish
+        let w = World.new(move l, 3, 1, 2)
+        w.equip(1, Gear.Plank)
+        for _ in 0..COUNTDOWN { w.step() }
+        w.racers[0].pack[0] = Slot { gear: Gear.Plank, owner: 1 }
+        w.racers[1].pack[0] = Slot {}
+        // The thief stands still, a little behind them.
+        w.racers[0].x = 2.5; w.racers[0].z = -17.0
+        w.racers[1].x = -2.0; w.racers[1].z = -20.0
+        for _ in 0..45 { w.step() }
+        after.push(std.f32.hypot(w.racers[0].x - w.racers[1].x, w.racers[0].z - w.racers[1].z))
+    }
+    assert after[0] < 3.0 && after[1] > 7.0
+}
+
 test "rivals keep the race close by a little, and never by much" {
     for i in 0..400 {
         let k = keep_close(i.to_f32() - 200.0)
