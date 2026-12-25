@@ -4,6 +4,7 @@ import { CODE, LETTERS, Room, WHY, follow } from '../net.js'
 import { TICK } from '../race.js'
 import { NAMES } from '../cast.js'
 import { GEAR } from '../gear.js'
+import { progress } from '../progress.js'
 
 const the = i => `the ${NAMES[i]}`, The = i => `The ${NAMES[i]}`, tidy = text => text.toUpperCase().split('').filter(c => LETTERS.includes(c)).join('').slice(0, CODE)
 const SAID = {
@@ -159,7 +160,8 @@ export default {
     room.start()
   },
   /** Back to the room. The racer runs on without this player, who can join in again. */
-  leave() { stepped = !!race && !race.over; race = null; entering++; signal.hidden = true; $('again').hidden = false; $('change').textContent = 'Change course'; show(); if (room?.inside && game.pick.course !== room.course) queueMicrotask(look) },
+  draw() { progress(game) },
+  leave() { progress(); stepped = !!race && !race.over; race = null; entering++; signal.hidden = true; $('again').hidden = false; $('change').textContent = 'Change course'; show(); if (room?.inside && game.pick.course !== room.course) queueMicrotask(look) },
   tick() {
     const words = { good: '', weak: 'Weak connection', lost: 'Reconnecting' }[race.signal]
     if (signal.textContent !== words) { signal.textContent = words; signal.hidden = !words; signal.dataset.now = race.signal }

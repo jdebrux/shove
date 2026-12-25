@@ -43,6 +43,7 @@ export default {
       await a.click('#play'); await Promise.all([a, b].map(p => racing(p).then(() => pilot(p)))); await go(a)
       assert.equal(await a.evaluate(() => shove.race.racers[1].gear[0]), 2, 'people race with what they picked'); assert.ok(await a.isHidden('#pause'))
       await a.waitForFunction(() => shove.race.racers[0].along > 30, null, { timeout: 45000 }); await all[0].snap('online-race-gull'); await all[1].snap('online-race-crab')
+      assert.ok(await b.isVisible('#progress')); assert.equal(await b.evaluate(() => [...document.querySelectorAll('#progress svg:not(.flag)')].findIndex(m => m.classList.contains('me'))), 1, 'the line marks this player')
       const ends = await same([a, b]); assert.deepEqual(ends.map(e => e.me), [0, 1]); await wait(300); await all[0].snap('online-end'); console.log('  ', await b.textContent('#place'), '·', await b.textContent('#sum'))
       assert.match(await a.textContent('#place'), /^You came [1-6](st|nd|rd|th)$/)
       // The room stays together for another race.
@@ -82,7 +83,8 @@ export default {
       await a.click('#menu'); await panel(a); assert.equal(await a.textContent('#play'), 'Join in'); await a.click('#online-room button:has-text("Leave")'); await a.waitForSelector('#online-door:not([hidden])'); assert.equal(await a.evaluate(() => sessionStorage.shoveSeat), undefined)
       await until('the crab to lead', async () => /The gull left\. You choose the course now\./.test(await b.textContent('#online-news'))); assert.match(await c.textContent('#online-news'), /The crab chooses the course now/)
       await same([b, c]); assert.ok(await b.isVisible('#again')); assert.ok(await c.isHidden('#again'))
-      await b.click('#change'); await b.click('#online-tracks button[value=switchback]'); await c.click('#change'); await c.waitForFunction(() => shove.pick.course === 'switchback'); await b.click('#play'); await racing(c); assert.equal(await c.evaluate(() => shove.course.level.name), 'Switchback')
+      await b.click('#change'); await b.click('#online-tracks button[value=toys]'); await c.click('#change'); await c.waitForFunction(() => shove.pick.course === 'toys'); await b.click('#play'); await racing(c); assert.equal(await c.evaluate(() => shove.course.level.name), 'Toy Factory')
+      assert.ok(await c.evaluate(() => shove.race.poppers.length === shove.view.poppers.length && shove.race.poppers.every(p => p.now >= 0 && p.was >= 0)), 'poppers are drawn from the race'); await wait(600); await all[2].snap('online-toys')
       // A broken connection is reported by the browser itself, and nothing else may be.
       for (const w of all) assert.deepEqual(w.wrong.filter(m => !/WebSocket/.test(m)), [])
     } finally { await road.stop() }
