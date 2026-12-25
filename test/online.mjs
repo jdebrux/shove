@@ -19,10 +19,11 @@ export async function slow(options = {}) {
     if (road.blocked) return near.destroy()
     const far = net.connect(road.server.port, '127.0.0.1')
     for (const [from, to, way] of [[near, far, 'up'], [far, near, 'down']]) {
-      road.sockets.add(from); from.setNoDelay(true); let last = 0
-      // Bytes keep their order, however late each of them is.
-      from.on('data', d => { road[way] += d.length; last = Math.max(last, performance.now() + road.delay + Math.random() * road.jitter); setTimeout(() => to.destroyed || to.write(d), last - performance.now()) })
-      from.on('error', () => {}); from.on('close', () => { road.sockets.delete(from); setTimeout(() => to.destroy(), Math.max(0, last - performance.now())) })
+      road.sockets.add(from); from.setNoDelay(true); const queue = []; let last = 0
+      // Bytes MUST keep their order, however late each of them is, so whatever is due goes out from the front.
+      const send = () => { while (queue.length && queue[0].at <= performance.now()) { const { data } = queue.shift(); if (data) { if (!to.destroyed) to.write(data) } else to.destroy() } }
+      const later = data => { last = Math.max(last, performance.now() + road.delay + Math.random() * road.jitter); queue.push({ data, at: last }); setTimeout(send, Math.ceil(last - performance.now()) + 1) }
+      from.on('data', d => { road[way] += d.length; later(d) }); from.on('error', () => {}); from.on('close', () => { road.sockets.delete(from); later(null) })
     }
   })
   await new Promise(d => door.listen(0, '127.0.0.1', d))

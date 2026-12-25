@@ -49,4 +49,61 @@ export default {
       for (const w of all) assert.deepEqual(w.wrong, [])
     } finally { await server.stop() }
   },
+  /** A slow, uneven network with pauses: the same race for everyone, and the player's own keys still work at once. */
+  async delays() {
+    const road = await slow()
+    try {
+      Object.assign(road, { delay: 45, jitter: 30 })
+      const { all, pages: [a, b] } = await meet(road.url, 2)
+      await a.click('#play'); await Promise.all([a, b].map(racing)); await go(a)
+      // From the key going down to the racer moving, counted in ticks of the race on show.
+      const late = await a.evaluate(() => new Promise(done => { const { race } = shove, { step } = race; let from = 0, z = 0; race.step = () => { step(); if (!from) return; if (race.racers[0].z < z - 0.004) { race.step = step; done(race.tick - from) } }; setTimeout(() => { z = race.racers[0].z; from = race.tick; dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' })) }, 300) }))
+      await a.evaluate(() => dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }))); assert.ok(late <= 2, `a key press showed after ${late} ticks`)
+      await Promise.all([a, b].map(pilot)); await wait(1500); road.delay = 700; await wait(900); road.delay = 45; await wait(2500)
+      const lead = await a.evaluate(() => [shove.race.lead, shove.race.signal, shove.race.back]); console.log('  ', `a key shows after ${late} tick, guessing ${lead[0]} ticks ahead, going back took ${lead[2].ms.toFixed(2)} ms, signal ${lead[1]}`)
+      await same([a, b]); for (const w of all) assert.deepEqual(w.wrong, [])
+    } finally { await road.stop() }
+  },
+  /** Reloading, and losing the network, both lead back to the same seat. A rival stands in. When the leader goes, the next person leads. */
+  async dropouts() {
+    const road = await slow()
+    try {
+      const { all, pages: [a, b, c] } = await meet(road.url, 3)
+      await a.click('#play'); await Promise.all([a, b, c].map(racing)); await go(b); await wait(700)
+      const was = await state(b), first = await b.evaluate(() => sessionStorage.shoveSeat); assert.ok(first, 'the seat is remembered')
+      await b.reload(); await ready(b); await racing(b); const now = await state(b)
+      assert.equal(now.me, was.me); assert.ok(now.known > was.known, 'it caught up'); await until('the crab to be welcomed back', async () => /The crab is back/.test(await a.textContent('#online-news')))
+      await Promise.all([a, b, c].map(pilot)); await wait(500)
+      // Every connection breaks, and stays broken for a while.
+      road.blocked = true; road.cut(); await b.waitForFunction(() => shove.race.signal === 'lost', null, { timeout: 5000 }); assert.equal(await b.textContent('#online-signal'), 'Reconnecting'); await all[1].snap('online-lost'); await wait(1200); road.blocked = false
+      await Promise.all([a, b, c].map(p => p.waitForFunction(() => shove.race.signal === 'good', null, { timeout: 15000 }))); assert.equal((await state(b)).me, 1)
+      // The leader goes back to the room, then leaves it altogether.
+      await a.click('#menu'); await panel(a); assert.equal(await a.textContent('#play'), 'Join in'); await a.click('#online-room button:has-text("Leave")'); await a.waitForSelector('#online-door:not([hidden])'); assert.equal(await a.evaluate(() => sessionStorage.shoveSeat), undefined)
+      await until('the crab to lead', async () => /The gull left\. You choose the course now\./.test(await b.textContent('#online-news'))); assert.match(await c.textContent('#online-news'), /The crab chooses the course now/)
+      await same([b, c]); assert.ok(await b.isVisible('#again')); assert.ok(await c.isHidden('#again'))
+      await b.click('#change'); await b.click('#online-tracks button[value=switchback]'); await c.click('#change'); await c.waitForFunction(() => shove.pick.course === 'switchback'); await b.click('#play'); await racing(c); assert.equal(await c.evaluate(() => shove.course.level.name), 'Switchback')
+      // A broken connection is reported by the browser itself, and nothing else may be.
+      for (const w of all) assert.deepEqual(w.wrong.filter(m => !/WebSocket/.test(m)), [])
+    } finally { await road.stop() }
+  },
+  /** Wrong codes, no server at all, and a panel that fits every screen. */
+  async doors() {
+    const { page, wrong, snap } = await open(SMALL), said = text => page.waitForFunction(t => document.getElementById('online-news').textContent.includes(t), text, { timeout: 9000 })
+    // This page comes from a plain file server, like a preview would.
+    await page.click('[data-mode=online]'); await page.click('#play'); await said('no race server here'); await snap('online-nowhere'); assert.ok(await page.isEnabled('#play'))
+    await page.click('[data-mode=race]'); await page.click('#play'); await go(page); await page.keyboard.press('Escape'); assert.deepEqual(wrong.filter(m => !/WebSocket/.test(m)), [])
+    const server = await host()
+    try {
+      const { page, wrong, snap } = await open(SMALL, '#room=ABCDEFGH', server.url), said = text => page.waitForFunction(t => document.getElementById('online-news').textContent.includes(t), text, { timeout: 9000 })
+      await said('No room has that code'); await page.fill('#online-code', 'abc'); await page.keyboard.press('Enter'); await said('A code has 8 letters')
+      // Typing must not reach the rest of the page, where letters are shortcuts.
+      const place = await page.evaluate(() => shove.pick.place); await page.fill('#online-code', ''); await page.type('#online-code', 'ttttTTTT'); assert.equal(await page.evaluate(() => shove.pick.place), place); await page.keyboard.press('Enter'); await said('No room has that code'); await snap('online-wrong')
+      await page.evaluate(() => { location.hash = '#room=<b>nonsense</b>' }); await wait(100); assert.deepEqual(wrong, [])
+      await Promise.all([[360, 640], [390, 844], [667, 375], [844, 390], [820, 1180]].map(async ([width, height]) => {
+        const { page, snap } = await open({ ...PHONE, viewport: { width, height } }, '', server.url), small = () => page.$$eval('#panel-online button, #panel-online input, #play', all => all.filter(b => b.checkVisibility()).filter(b => { b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.height < 44 || b.scrollWidth > b.clientWidth + 1 || r.left < 0 || r.right > innerWidth || top !== b && !b.contains(top) }).map(b => b.textContent || b.id))
+        await page.tap('[data-mode=online]'); assert.deepEqual(await small(), [], `the way in at ${width}x${height}`); await page.tap('#play'); await panel(page); assert.deepEqual(await small(), [], `the room at ${width}x${height}`); await page.$eval('#intro', e => { e.scrollTop = 0 }); await snap(`online-${width}x${height}`)
+        if (width === 390) { await page.tap('#play'); await racing(page); await go(page); await wait(400); await snap('online-phone') }
+      }))
+    } finally { await server.stop() }
+  },
 }

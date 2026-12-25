@@ -149,7 +149,7 @@ export function follow(course, room, on = {}) {
     const last = Math.max(...e.slice(-8)); if (last < -2) return leap(1 - last)
     const low = [...e].sort((a, b) => a - b)[e.length * 0.1 | 0], short = 1 - low
     if (short > 6) return leap(short)
-    race.pace = 1 + Math.max(-4, Math.min(4, short)) * 0.01; return 0
+    race.pace = 1 + Math.max(-8, Math.min(8, short)) * 0.01; return 0
   }
   /** Until the server has seen the new timing, what it says is about the old. */
   function leap(n) { n = Math.min(n, AHEAD - 5 - (tick - known)); if (n < 1) return 0; trust = tick + n + usual; story.early.length = 0; return n }

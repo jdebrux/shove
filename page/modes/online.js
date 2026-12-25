@@ -151,7 +151,7 @@ export default {
     room.start()
   },
   /** Back to the room. The racer runs on without this player, who can join in again. */
-  leave() { stepped = !!race && !race.over; race = null; entering++; signal.hidden = true; $('again').hidden = false; $('change').textContent = 'Change course'; show() },
+  leave() { stepped = !!race && !race.over; race = null; entering++; signal.hidden = true; $('again').hidden = false; $('change').textContent = 'Change course'; show(); if (room?.inside && game.pick.course !== room.course) queueMicrotask(look) },
   tick() {
     const words = { good: '', weak: 'Weak connection', lost: 'Reconnecting' }[race.signal]
     if (signal.textContent !== words) { signal.textContent = words; signal.hidden = !words; signal.dataset.now = race.signal }
