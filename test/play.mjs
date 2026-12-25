@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { chromium } from 'playwright'
 import { serve } from './serve.mjs'
 
@@ -12,8 +13,10 @@ const { server, url } = await serve()
 const browser = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.env.FREE ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])] })
 const PHONE = { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, SHARP = { viewport: { width: 1512, height: 860 }, deviceScaleFactor: 2 }
 
+/** The windows each check has opened. */
+const opened = new AsyncLocalStorage()
 async function open(options = { viewport: { width: 1280, height: 720 } }, at = '') {
-  const page = await (await browser.newContext(options)).newPage(), wrong = []
+  const context = await browser.newContext(options), page = await context.newPage(), wrong = []; opened.getStore().push(context)
   // A test can set `seed` to choose which race is played.
   await page.addInitScript(() => { const real = crypto.getRandomValues.bind(crypto); crypto.getRandomValues = a => { real(a); if (globalThis.seed) a[0] = globalThis.seed; return a } })
   page.on('pageerror', e => wrong.push(e.message)); page.on('console', m => ['error', 'warning'].includes(m.type()) && wrong.push(m.text().slice(0, 300)))
@@ -37,8 +40,8 @@ const checks = {
     const still = await me(); assert.ok(still.countdown > 0 && still.clock === 0); assert.equal(await page.textContent('#big'), '3')
     await go(page); await page.waitForTimeout(700); const ran = await me(); assert.ok(ran.z < still.z - 3, 'W runs forward')
     await page.keyboard.press('Space'); await page.waitForFunction(() => !shove.race.racers[0].on); await page.waitForTimeout(150); await snap('jump')
-    await page.waitForFunction(() => shove.race.racers[0].on); await page.keyboard.press('KeyE'); await page.waitForFunction(() => shove.race.racers[0].swing > 0, null, { timeout: 1000 }); await snap('shove')
-    await page.keyboard.up('KeyW'); await page.keyboard.press('KeyR'); await page.waitForFunction(() => shove.race.racers[0].safe > 1, null, { timeout: 2000 })
+    await page.waitForFunction(() => shove.race.racers[0].on); await page.keyboard.up('KeyW'); await page.keyboard.press('KeyE'); await page.waitForFunction(() => shove.race.racers[0].swing > 0, null, { timeout: 1000 }); await snap('shove')
+    await page.keyboard.press('KeyR'); await page.waitForFunction(() => shove.race.racers[0].safe > 1, null, { timeout: 2000 })
     await page.keyboard.press('KeyP'); const p = await me(); await page.waitForTimeout(300); assert.equal((await me()).tick, p.tick, 'P freezes'); await page.keyboard.press('KeyP')
     await page.waitForTimeout(300); assert.ok((await me()).tick > p.tick); assert.deepEqual(wrong, [])
   },
@@ -80,14 +83,16 @@ const checks = {
       await page.waitForFunction(n => document.querySelector('#g-left b').textContent === n, name, { timeout: 4000 }); assert.equal(await page.textContent('#g-right b'), 'Empty')
       // Drives there at full speed and stops everyone. The spot MUST stay usable, so one that a hazard reaches, or that they skid past, will not do.
       const found = await page.evaluate(kind => {
+        // Long enough for every hazard to go right round.
+        const LAPS = 540
         for (let n = 0; n < 40; n++) {
           const { race } = shove, me = race.racers[0], can = () => race.hint(0)[0].kind === kind && me.on && me.gear[0] && me.stun <= 0
           while (race.countdown > 0) race.step()
           for (let i = 0; i < 3000 && !me.finish; i++) {
             race.auto(0, true); race.step(); if (!can()) continue
             race.racers.forEach((r, i) => { race.auto(i, false); race.wish(i, 0, 0, {}) }); for (let i = 0; i < 60; i++) race.step()
-            let still = 0; while (still < 240 && can()) { race.step(); still++ }
-            if (still === 240) return true
+            let still = 0; while (still < LAPS && can()) { race.step(); still++ }
+            if (still === LAPS) return true
           }
           shove.start()
         }
@@ -228,5 +233,7 @@ const checks = {
   },
 }
 const want = process.argv[2]?.split(',') ?? Object.keys(checks); let bad = 0
-await Promise.all(want.map(n => checks[n]().then(() => console.log('ok  ', n), e => { bad++; console.log('FAIL', n, e.message.slice(0, 500)) })))
+// Six at a time. With more, a busy machine lets hazards move on between one key press and the next.
+const run = n => opened.run([], async () => { try { await checks[n](); console.log('ok  ', n) } catch (e) { bad++; console.log('FAIL', n, e.message.slice(0, 500)) } finally { await Promise.all(opened.getStore().map(c => c.close())) } })
+await Promise.all(Array.from({ length: 6 }, async () => { while (want.length) await run(want.shift()) }))
 await browser.close(); server.close(); process.exit(bad ? 1 : 0)
