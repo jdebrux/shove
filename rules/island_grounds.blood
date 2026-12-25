@@ -28,7 +28,7 @@ priv fn claim(mut n: Island, i: u64, mut dice: Dice) -> Option<u64> {
 
 pub fn Island.build_grounds(mut n: Island, mut dice: Dice) {
     for i in 0..n.grounds.len() { body(mut n, i, mut dice) }
-    slab(mut n, 0.0, (n.grounds[0].half + JETTY) * 0.5 - 0.25, 2.5, (JETTY - n.grounds[0].half) * 0.5 + 0.25, SHORE, Look.Deck)
+    slab(mut n, 0.0, (n.grounds[0].half + JETTY) * 0.5 - 0.25, 3.0, (JETTY - n.grounds[0].half) * 0.5 + 0.25, SHORE, Look.Deck)
     lay_loot(mut n, mut dice)
     settle_pests(mut n, mut dice)
     for i in 0..n.grounds.len() { dress(mut n, i, mut dice) }

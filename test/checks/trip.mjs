@@ -18,18 +18,20 @@ export default {
     const { page, wrong, snap } = await open(undefined, '#trip=3.1')
     assert.match(await text(page, '#stash summary'), /0 pieces, 0 shells/); assert.equal(await page.locator('#offers button').count(), 3)
     await go(page); assert.match(await text(page, '#news'), /^Grab what you can carry/); await snap('trip-land')
-    /** Walks to a spot by pressing whichever key points nearest to it. */
-    const steer = async (x, z, near = 1) => {
-      for (let i = 0; i < 90; i++) {
-        const key = await page.evaluate(([x, z, near]) => { const m = shove.race.racers[0], h = shove.chase.heading, dx = x - m.x, dz = z - m.z, f = Math.sin(h) * dx + Math.cos(h) * dz, s = Math.sin(h) * dz - Math.cos(h) * dx; return Math.hypot(dx, dz) < near || shove.race.over ? '' : Math.abs(f) > Math.abs(s) ? f > 0 ? 'KeyW' : 'KeyS' : s > 0 ? 'KeyD' : 'KeyA' }, [x, z, near])
-        if (!key) return; await page.keyboard.down(key); await page.waitForTimeout(80); await page.keyboard.up(key)
+    /** Walks to a spot by keyboard. The page presses the keys itself, because a slow answer from outside walks right off the jetty. */
+    const steer = async (x, z, near = 1) => assert.ok(await page.evaluate(([x, z, near]) => new Promise(done => {
+      const down = new Set(), press = (code, on) => { if (down.has(code) === on) return; on ? down.add(code) : down.delete(code); dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true })) }, end = performance.now() + 15000
+      const look = () => {
+        const m = shove.race.racers[0], h = shove.chase.heading, dx = x - m.x, dz = z - m.z, d = Math.hypot(dx, dz), f = (Math.sin(h) * dx + Math.cos(h) * dz) / d, s = (Math.sin(h) * dz - Math.cos(h) * dx) / d, here = d < near || shove.race.over, late = performance.now() > end
+        for (const [code, on] of [['KeyW', f > 0.38], ['KeyS', f < -0.38], ['KeyD', s > 0.38], ['KeyA', s < -0.38]]) press(code, on && !here && !late)
+        here || late ? done(!!here) : requestAnimationFrame(look)
       }
-      throw new Error(`never got to ${x},${z}`)
-    }
+      look()
+    }), [x, z, near]), `walks to ${x},${z}`)
     const { find, boat } = await page.evaluate(() => ({ find: shove.race.pieces[0], boat: shove.race.island.boat }))
-    await steer(0, 6, 1.5); await steer(find.x, find.z); await page.waitForFunction(() => shove.race.haul.length === 1); await snap('trip-haul')
+    await steer(0, 6, 1); await steer(find.x, find.z); await page.waitForFunction(() => shove.race.haul.length === 1); await snap('trip-haul')
     assert.equal(await page.locator('.slot-loot:not([data-has=""])').count(), 1); assert.equal(await saved(page), null, 'nothing is saved yet')
-    await steer(0, 5, 1.5); await steer(0, 14, 1.5); await steer(boat.x, boat.z, 0.9); await page.waitForSelector('#end:not([hidden])', { timeout: 6000 }); await snap('trip-home')
+    await steer(0, 4, 0.8); await steer(0, 12, 0.8); await steer(boat.x, boat.z, 1.2); await page.waitForSelector('#end:not([hidden])', { timeout: 6000 }); await snap('trip-home')
     assert.equal(await text(page, '#place'), 'Home and dry!'); assert.match(await text(page, '#sum'), /^You brought home .+ \((ordinary|odd|strange|very strange)\)/)
     const stash = await saved(page); assert.equal(stash.loot.length, 1); assert.equal(stash.hauls, 1); assert.equal(stash.loot[0].seed, find.seed)
     await page.click('#again'); await page.waitForFunction(() => !document.getElementById('intro').hidden); assert.match(await text(page, '#stash summary'), /1 piece/)
