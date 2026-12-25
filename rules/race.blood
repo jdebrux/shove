@@ -68,6 +68,8 @@ pub struct Racer {
     pub best: f32 = 0.0, pub idle: f32 = 0.0, pub wait: f32 = 0.0
     /// The detour they are on, counting from 1, the point they are heading for, and the last one they thought about.
     pub way: u32 = 0, pub step: u32 = 0, pub tried: u32 = 0
+    /// The gates they have made up their mind about, in front and behind, counting from 1. Then whether to lean a plank on it, and seconds left to hold it.
+    pub gate: u32 = 0, pub spite: u32 = 0, pub lean: bool = false, pub stay: f32 = 0.0
 }
 
 pub struct World {
@@ -83,8 +85,11 @@ pub struct World {
     pub raft_d: Vec<f32>, pub raft_v: Vec<f32>
     pub spin: Vec<f32>
     pub roll_d: Vec<f32>, pub roll_v: Vec<f32>
-    /// Distance from the start to each route point.
-    pub miles: Vec<f32>
+    pub doors: Vec<Door>
+    /// How long each racer has held each gate shut, gate by gate.
+    pub spent: Vec<f32>
+    /// Distance from the start to each route point, and to each gate.
+    pub miles: Vec<f32>, pub gate_miles: Vec<f32>
     rng: u32
 }
 
@@ -100,7 +105,9 @@ pub fn World.new(move level: Level, seed: u32, people: u32, total: u32) -> World
     let spin: Vec<f32> = [s.angle for s in level.spinners]
     let roll_d: Vec<f32> = [0.0 for _ in level.rollers]
     let roll_v: Vec<f32> = [0.0 for _ in level.rollers]
-    let w = World { level: move level, racers: [], events: [], loose: [], planks: [], tick: 0, clock: 0, countdown: COUNTDOWN, raft_d: move raft_d, raft_v: move raft_v, spin: move spin, roll_d: move roll_d, roll_v: move roll_v, miles: move miles, rng: mix(2166136261, seed) | 1 }
+    let doors: Vec<Door> = [Door {} for _ in level.gates]
+    let gate_miles: Vec<f32> = [nearest_mile(level, miles, (g.x0 + g.x1) * 0.5, (g.z0 + g.z1) * 0.5) for g in level.gates]
+    let w = World { level: move level, doors: move doors, spent: [], gate_miles: move gate_miles, racers: [], events: [], loose: [], planks: [], tick: 0, clock: 0, countdown: COUNTDOWN, raft_d: move raft_d, raft_v: move raft_v, spin: move spin, roll_d: move roll_d, roll_v: move roll_v, miles: move miles, rng: mix(2166136261, seed) | 1 }
     w.move_parts()
     let a = w.level.route[0]
     let (dx, dz) = w.heading(0)
@@ -116,6 +123,7 @@ pub fn World.new(move level: Level, seed: u32, people: u32, total: u32) -> World
         let lean = w.roll() - 0.5
         w.racers.push(Racer { x, y: w.floor(x, z).y, z, face: std.f32.atan2(dx, dz), rival, lane: LANES[i % 8] + lean * 2.0, skill: 0.92 + 0.08 * keen })
     }
+    w.spent = [0.0 for _ in 0..w.racers.len() * w.level.gates.len()]
     // Rivals bring one or the other in turn, so there is always something to steal.
     let first = if w.roll() < 0.5 { 0u64 } else { 1 }
     for i in 0..w.racers.len() { w.equip(i, if (i + first) % 2 == 0 || !w.racers[i].rival { Gear.Plank } else { Gear.Grapple }) }
@@ -130,6 +138,21 @@ pub fn World.roll(mut w: World) -> f32 {
     s = s ^ (s << 5)
     w.rng = s
     (s >> 8).to_f32() / 16777216.0
+}
+
+/// How far along the route its nearest spot is.
+priv fn nearest_mile(l: Level, miles: Vec<f32>, x: f32, z: f32) -> f32 {
+    let best: f32 = std.f32.INFINITY
+    let mile: f32 = 0.0
+    for k in 0..l.route.len() - 1 {
+        let a = l.route[k]
+        let b = l.route[k + 1]
+        let long = miles[k + 1] - miles[k]
+        let t = std.f32.clamp(((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / long, 0.0, long)
+        let off = std.f32.hypot(a.x + (b.x - a.x) * t / long - x, a.z + (b.z - a.z) * t / long - z)
+        if off < best { best = off; mile = miles[k] + t }
+    }
+    mile
 }
 
 /// The way the route runs from point `leg`.
@@ -182,6 +205,8 @@ priv fn World.wall(w: World, x: f32, z: f32) -> Floor {
         let (rx, rz) = w.raft_at(i, 0.0)
         if std.f32.abs(x - rx) < r.half_x && std.f32.abs(z - rz) < r.half_z && r.y > f.y { f.y = r.y; f.curved = false; f.raft = i.to_u32() }
     }
+    let gate = w.gate_top(x, z)
+    if gate > f.y { f.y = gate; f.curved = false; f.raft = NO_RAFT }
     let plank = w.boards(x, z)
     if plank > f.y { f.y = plank; f.curved = false; f.raft = NO_RAFT }
     f
@@ -239,6 +264,7 @@ pub fn World.step(mut w: World) {
     w.tick += 1
     if w.countdown > 0 { w.countdown -= 1 } else { w.clock += 1 }
     w.move_parts()
+    w.move_gates()
     for i in 0..w.racers.len() {
         if w.racers[i].rival || w.racers[i].finish > 0 { w.think(i) }
         if w.countdown > 0 { w.racers[i].wish = Wish {} }
@@ -407,7 +433,7 @@ pub fn World.returned(w: World, r: Racer) -> Racer {
     let x = p.x - dz * across
     let z = p.z + dx * across
     let y = w.floor(x, z).y
-    Racer { x, z, y: (if y > w.level.sea { y } else { w.level.sea + 6.0 }) + 2.5, vx: 0.0, vy: 0.0, vz: 0.0, on: false, stun: 0.0, out: 0.0, line: 0.0, cast: 0.0, way: 0, wait: (w.tick % 53).to_f32() * 0.01, safe: 2.6, leg: r.save, along: w.miles[r.save.to_u64()], best: 0.0, idle: 0.0, face: std.f32.atan2(dx, dz), ..r }
+    Racer { x, z, y: (if y > w.level.sea { y } else { w.level.sea + 6.0 }) + 2.5, vx: 0.0, vy: 0.0, vz: 0.0, on: false, stun: 0.0, out: 0.0, line: 0.0, cast: 0.0, way: 0, gate: 0, stay: 0.0, wait: (w.tick % 53).to_f32() * 0.01, safe: 2.6, leg: r.save, along: w.miles[r.save.to_u64()], best: 0.0, idle: 0.0, face: std.f32.atan2(dx, dz), ..r }
 }
 
 /// Knocks a racer flying, unless they were hit a moment ago. Says whether it landed.
@@ -472,6 +498,15 @@ priv fn World.hazards(mut w: World, i: u64) {
     }
 }
 
+/// Moves a racer aside. A crowd MUST NOT squeeze anyone into something solid, or they would pop out on top of it.
+priv fn World.nudge(mut w: World, i: u64, dx: f32, dz: f32) {
+    let r = w.racers[i]
+    let f = w.wall(r.x + dx, r.z + dz)
+    if f.y > r.y + STEP && !f.curved { return }
+    w.racers[i].x = r.x + dx
+    w.racers[i].z = r.z + dz
+}
+
 /// Racers cannot stand inside each other.
 priv fn World.part_racers(mut w: World) {
     for i in 0..w.racers.len() {
@@ -483,10 +518,8 @@ priv fn World.part_racers(mut w: World) {
             let d = std.f32.hypot(dx, dz)
             if d < 0.95 && d > 0.001 && std.f32.abs(a.y - b.y) < 1.6 && a.out <= 0.0 && b.out <= 0.0 {
                 let k = (0.95 - d) / d * 0.4
-                w.racers[i].x = a.x - dx * k
-                w.racers[i].z = a.z - dz * k
-                w.racers[j].x = b.x + dx * k
-                w.racers[j].z = b.z + dz * k
+                w.nudge(i, -dx * k, -dz * k)
+                w.nudge(j, dx * k, dz * k)
             }
         }
     }
@@ -505,5 +538,6 @@ pub fn World.print(w: World) -> u32 {
     }
     for g in w.loose { for v in [g.x, g.y, g.z] { h = mix(h, v.to_bits()) } }
     for p in w.planks { for v in [p.x0, p.z0, p.x1, p.z1] { h = mix(h, v.to_bits()) } }
+    for d in w.doors { h = mix(mix(mix(h, d.up.to_bits()), d.opener), d.holder) }
     mix(h, w.rng)
 }

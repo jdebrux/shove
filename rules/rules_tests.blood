@@ -154,7 +154,7 @@ priv fn alone(more: str, x: f32, z: f32) -> World fails { BadLevel } {
 priv fn run(mut w: World, x: f32, z: f32, ticks: u32) { for _ in 0..ticks { w.racers[0].wish = Wish { x, z }; w.step() } }
 
 test "a level written back out is the same level" {
-    let first = std.json.encode<Level>(yard("\"posts\":[{\"x\":3,\"z\":4,\"radius\":1.1,\"top\":2,\"look\":\"Treat\"}],\"props\":[{\"kind\":\"Wheel\",\"x\":0.1,\"z\":1e-3}]")?)
+    let first = std.json.encode<Level>(yard("\"gates\":[{\"x0\":-9,\"x1\":9,\"z0\":-1,\"z1\":-0.4,\"y\":0,\"opens\":{\"x\":1,\"z\":4},\"bolts\":{\"x\":2,\"z\":-4}}],\"posts\":[{\"x\":3,\"z\":4,\"radius\":1.1,\"top\":2,\"look\":\"Treat\"}],\"props\":[{\"kind\":\"Wheel\",\"x\":0.1,\"z\":1e-3}]")?)
     let again = std.json.encode<Level>(Level.load(raw(first))?)
     assert first == again && first.len() > 100
 }
@@ -427,6 +427,141 @@ test "bad hooks and detours are refused" {
     assert refused(gap(",\"hooks\":[{\"x\":1e9,\"y\":0,\"z\":0}]")) != ""
     assert refused(gap(",\"detours\":[{\"gear\":\"Plank\",\"from\":2,\"points\":[{\"x\":0,\"z\":0}]}]")) != ""
     assert refused(gap(",\"detours\":[{\"gear\":\"Plank\",\"from\":0,\"points\":[]}]")) != ""
-    assert refused(gap(",\"detours\":[{\"gear\":\"None\",\"from\":0,\"points\":[{\"x\":0,\"z\":0}]}]")) != ""
     assert refused(gap(",\"detours\":[{\"gear\":\"Plank\",\"from\":0,\"points\":[{\"x\":0,\"z\":0}]}]")) == ""
+}
+
+/// A gate right across a yard at z 0, with its front pad at (3, 6) and its back pad at (-3, -5).
+priv fn gated(people: u32, total: u32) -> World fails { BadLevel } {
+    let w = World.new(yard("\"gates\":[{\"x0\":-30,\"x1\":30,\"z0\":-0.3,\"z1\":0.3,\"y\":0,\"opens\":{\"x\":3,\"z\":6},\"bolts\":{\"x\":-3,\"z\":-5}}]")?, 1, people, total)
+    for _ in 0..COUNTDOWN { w.step() }
+    for i in 0..people.to_u64() { w.racers[i] = Racer { x: i.to_f32() * 3.0 + 12.0, y: 0.0, z: 12.0, face: std.f32.PI, pack: w.racers[i].pack } }
+    move w
+}
+priv fn place(mut w: World, i: u64, x: f32, z: f32) { w.racers[i].x = x; w.racers[i].z = z; w.racers[i].y = 0.0; w.racers[i].vx = 0.0; w.racers[i].vz = 0.0; w.racers[i].on = true }
+priv fn wait(mut w: World, ticks: u32) { for _ in 0..ticks { w.step() } }
+
+test "a gate stops everyone until someone stands on its pad" {
+    let w = gated(2, 2)?
+    place(mut w, 0, 0.0, 4.0)
+    run(mut w, 0.0, -1.0, 120)
+    assert w.racers[0].z > 0.3 && w.doors[0].up == 1.0f32
+    place(mut w, 1, 3.0, 6.0)
+    w.step()
+    assert heard(w, OPENED, 1)
+    run(mut w, 0.0, -1.0, 90)
+    assert w.racers[0].z < -1.0 && w.racers[0].falls == 0
+    place(mut w, 1, 12.0, 12.0)
+    wait(mut w, 120)
+    assert w.doors[0].up == 1.0f32
+}
+
+test "one racer alone can open a gate and get through, but not by tapping the pad" {
+    for (ticks, gets_through) in [(62u32, true), (15, false)] {
+        let w = gated(1, 1)?
+        place(mut w, 0, 3.0, 6.0)
+        wait(mut w, ticks)
+        run(mut w, 0.0, -1.0, 80)
+        assert (w.racers[0].z < -0.3) == gets_through
+    }
+}
+
+test "the far pad holds a gate shut, for a few seconds each" {
+    let w = gated(3, 3)?
+    place(mut w, 0, 3.0, 6.0)
+    wait(mut w, 70)
+    assert w.doors[0].up == 0.0f32
+    place(mut w, 1, -3.0, -5.0)
+    w.step()
+    assert heard(w, BOLTED, 1)
+    wait(mut w, 20)
+    assert w.doors[0].up == 1.0f32 && w.doors[0].holder == 1
+    // Stepping off does not wind the time back.
+    place(mut w, 1, 12.0, 12.0)
+    w.step()
+    assert heard(w, FREED, 1)
+    place(mut w, 1, -3.0, -5.0)
+    wait(mut w, 215)
+    assert w.doors[0].holder == 1
+    wait(mut w, 10)
+    assert w.doors[0].holder == NOBODY && w.doors[0].up < 1.0
+    // Someone else still can.
+    place(mut w, 1, 12.0, 12.0)
+    place(mut w, 2, -3.0, -5.0)
+    wait(mut w, 30)
+    assert w.doors[0].holder == 2 && w.doors[0].up == 1.0f32
+}
+
+test "a shove or a grapple frees a gate" {
+    for by_rope in [false, true] {
+        let w = gated(2, 2)?
+        if by_rope { w.racers[0].pack[0].gear = Gear.Grapple }
+        place(mut w, 1, -3.0, -5.0)
+        w.step()
+        assert w.doors[0].holder == 1
+        place(mut w, 0, -3.0, if by_rope { 2.0 } else { -3.5 })
+        w.racers[0].wish = Wish { left: by_rope, shove: !by_rope }
+        w.step()
+        w.step()
+        assert w.doors[0].holder == NOBODY && w.racers[1].stun > 0.0
+        // The gate stops whoever was hauled at it.
+        wait(mut w, 90)
+        assert w.racers[1].z < 0.0
+    }
+}
+
+test "a rising gate lifts whoever is over it" (seed: u64) {
+    let w = gated(2, 2)?
+    let high = (seed % 9).to_f32() * 0.35
+    place(mut w, 1, 3.0, 6.0)
+    wait(mut w, 70)
+    place(mut w, 1, -3.0, -5.0)
+    place(mut w, 0, 8.0, (seed % 5).to_f32() * 0.1 - 0.2)
+    if high > 0.0 { w.racers[0].y = high * 0.3; w.racers[0].on = false; w.racers[0].vy = (seed % 3).to_f32() * 4.0 }
+    wait(mut w, 14)
+    assert w.racers[0].y > 2.0
+    run(mut w, 0.0, -1.0, 80)
+    assert w.racers[0].falls == 0 && w.racers[0].on && w.racers[0].y == 0.0f32 && w.racers[0].z < -0.3
+}
+
+test "a crowd cannot squeeze anyone through a gate" {
+    let w = gated(6, 6)?
+    for i in 0..6 { place(mut w, i, i.to_f32() * 0.3, 1.0 + (i % 3).to_f32() * 0.5) }
+    for n in 0u64..600 {
+        for i in 0..6 { w.racers[i].wish = Wish { x: if (i + n / 50) % 2 == 0 { 0.4 } else { -0.4 }, z: -0.9 } }
+        w.step()
+        for r in w.racers { assert r.z > 0.3 && r.y < 1.0 }
+    }
+}
+
+test "a plank gets over a shut gate, and falls when it opens" {
+    let w = gated(2, 2)?
+    place(mut w, 0, 6.0, 5.0)
+    w.racers[0].wish = Wish { left: true }
+    w.step()
+    assert heard(w, LAID, 0) && w.planks[0].door == 1
+    run(mut w, 0.0, -1.0, 80)
+    assert w.racers[0].z < -1.0 && w.doors[0].up == 1.0f32 && w.planks.len() == 1
+    place(mut w, 1, 3.0, 6.0)
+    wait(mut w, 12)
+    assert w.planks.len() == 0 && w.racers[0].holds(Gear.Plank) == 0 && !w.racers[0].pack[0].down
+}
+
+test "rivals work gates, and all get past" (seed: u64) {
+    let w = World.new(yard("\"gates\":[{\"x0\":-30,\"x1\":30,\"z0\":-0.3,\"z1\":0.3,\"y\":0,\"opens\":{\"x\":3,\"z\":6},\"bolts\":{\"x\":-3,\"z\":-5}}]")?, seed.to_u32(), 0, 6)
+    for i in 0..6 { w.equip(i, Gear.None) }
+    let opened = false
+    for _ in 0..1800 { w.step(); for e in w.events { if e.cue == OPENED { opened = true } } }
+    for r in w.racers { assert r.finish > 0 }
+    assert opened
+}
+
+test "bad gates are refused" {
+    let good = "\"gates\":[{\"x0\":-9,\"x1\":9,\"z0\":-1,\"z1\":-0.4,\"y\":0,\"opens\":{\"x\":1,\"z\":4},\"bolts\":{\"x\":2,\"z\":-4}}]"
+    let level = "{\"name\":\"Yard\",\"sea\":-5,\"finish\":1,\"blocks\":[{\"x0\":-30,\"x1\":30,\"z0\":-30,\"z1\":30,\"y\":0}],\"route\":[{\"x\":0,\"z\":20,\"save\":true},{\"x\":0,\"z\":-20}],${good}}"
+    assert refused(level) == ""
+    assert refused(level.replace("\"z\":4}", "\"z\":44}")) == "every pad needs solid ground under it"
+    assert refused(level.replace("\"z\":4}", "\"z\":-0.7}")) == "every pad needs solid ground under it"
+    assert refused(level.replace("\"x0\":-9,\"x1\":9", "\"x0\":9,\"x1\":-9")) != ""
+    assert refused(level.replace("\"z1\":-0.4,\"y\":0", "\"z1\":-0.4,\"y\":0,\"high\":0")) != ""
+    assert refused(level.replace("\"x\":2,", "\"x\":1e30,")) != ""
 }

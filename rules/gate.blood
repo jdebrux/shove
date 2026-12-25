@@ -1,0 +1,256 @@
+/// Gates: one racer works them while everyone else is stuck.
+namespace rules
+
+@derive(Copy, std.Json)
+pub struct Spot { pub x: f32, pub z: f32 }
+
+/// A barrier that rises out of the ground at `y`. It sinks while someone stands on the pad at `opens`.
+/// Nothing opens it while someone stands on the pad at `bolts`, which SHOULD be on the far side.
+/// There MUST be another way past it, because a crowd can take turns to hold it.
+@derive(Copy, std.Json)
+pub struct Gate { pub x0: f32, pub x1: f32, pub z0: f32, pub z1: f32, pub y: f32, pub high: f32 = 2.9, pub opens: Spot, pub bolts: Spot }
+
+pub const NOBODY: u32 = 4_294_967_295
+
+/// How a gate stands now.
+@derive(Copy)
+pub struct Door {
+    /// 1 is fully up, and 0 is level with the ground.
+    pub up: f32 = 1.0
+    /// Seconds before it starts to rise by itself.
+    pub calm: f32 = 0.0
+    /// Who is working each pad.
+    pub opener: u32 = NOBODY, pub holder: u32 = NOBODY
+}
+
+pub const OPENED: u32 = 16
+pub const SHUT: u32 = 17
+pub const BOLTED: u32 = 18
+pub const FREED: u32 = 19
+
+const PAD: f32 = 1.25
+/// Seconds it takes to sink, to rise, and to slam when it is bolted.
+const SINKS: f32 = 1.0
+const RISES: f32 = 0.45
+const SLAMS: f32 = 0.22
+/// How long it stays down after the last person steps off, if it was all the way down. Tapping the pad gets less.
+/// This MUST be enough to run from the pad and through.
+const LINGERS: f32 = 1.0
+/// How long each racer can hold one gate shut in a race.
+pub const HOLDS: f32 = 4.0
+
+pub fn Gate.over(g: Gate, x: f32, z: f32) -> bool { x > g.x0 && x < g.x1 && z > g.z0 && z < g.z1 }
+
+/// The way through a gate, from the front pad to the back one.
+priv fn Gate.way(g: Gate) -> (f32, f32) {
+    if g.x1 - g.x0 > g.z1 - g.z0 { (0.0, std.f32.signum(g.bolts.z - g.opens.z)) } else { (std.f32.signum(g.bolts.x - g.opens.x), 0.0) }
+}
+
+/// The top of any gate at a spot.
+pub fn World.gate_top(w: World, x: f32, z: f32) -> f32 {
+    let y = NOTHING
+    for k in 0..w.level.gates.len() { let g = w.level.gates[k]; if w.doors[k].up > 0.0 && g.over(x, z) { y = std.f32.max(y, g.y + g.high * w.doors[k].up) } }
+    y
+}
+
+/// The still ground at a spot, counting gates that are fully up, and which gate that is, counting from 1.
+pub fn World.still(w: World, x: f32, z: f32) -> (f32, u32) {
+    let y = w.level.ground(x, z).y
+    let door: u32 = 0
+    for k in 0..w.level.gates.len() { let g = w.level.gates[k]; if w.doors[k].up >= 1.0 && g.over(x, z) && g.y + g.high > y { y = g.y + g.high; door = k.to_u32() + 1 } }
+    (y, door)
+}
+
+priv fn World.treads(w: World, i: u64, p: Spot) -> bool {
+    let r = w.racers[i]
+    r.on && r.stun <= 0.0 && r.out <= 0.0 && r.finish == 0 && std.f32.hypot(r.x - p.x, r.z - p.z) < PAD && std.f32.abs(r.y - w.level.ground(p.x, p.z).y) < 0.7
+}
+
+/// How much longer a racer could hold a gate shut.
+pub fn World.grip(w: World, k: u64, i: u64) -> f32 { HOLDS - w.spent[k * w.racers.len() + i] }
+
+/// Who works a pad. Whoever was there first keeps it.
+priv fn World.works(w: World, k: u64, bolts: bool, was: u32) -> u32 {
+    let g = w.level.gates[k]
+    let found = NOBODY
+    for i in 0..w.racers.len() {
+        if !w.treads(i, if bolts { g.bolts } else { g.opens }) || (bolts && w.grip(k, i) <= 0.0) { continue }
+        if i.to_u32() == was { return was }
+        if found == NOBODY { found = i.to_u32() }
+    }
+    found
+}
+
+pub fn World.move_gates(mut w: World) {
+    for k in 0..w.level.gates.len() {
+        let g = w.level.gates[k]
+        let d = w.doors[k]
+        let was = d
+        d.opener = w.works(k, false, was.opener)
+        d.holder = w.works(k, true, was.holder)
+        if d.holder != NOBODY {
+            w.spent[k * w.racers.len() + d.holder.to_u64()] += DT
+            d.up = std.f32.min(1.0, d.up + DT / SLAMS)
+            d.calm = 0.0
+        } else if d.opener != NOBODY {
+            d.up = std.f32.max(0.0, d.up - DT / SINKS)
+            d.calm = LINGERS * (1.0 - d.up)
+        } else if d.calm > 0.0 { d.calm -= DT } else { d.up = std.f32.min(1.0, d.up + DT / RISES) }
+        w.doors[k] = d
+        if was.holder != d.holder && was.holder != NOBODY { w.say(FREED, was.holder.to_u64(), w.racers[was.holder.to_u64()], 1.0) }
+        if was.holder != d.holder && d.holder != NOBODY { w.say(BOLTED, d.holder.to_u64(), w.racers[d.holder.to_u64()], 1.0) }
+        if d.opener != NOBODY && was.up >= 1.0 && d.up < 1.0 { w.say(OPENED, d.opener.to_u64(), w.racers[d.opener.to_u64()], 1.0) }
+        if d.up >= 1.0 && was.up < 1.0 { w.events.push(Event { cue: SHUT, who: d.holder, x: (g.x0 + g.x1) * 0.5, y: g.y, z: (g.z0 + g.z1) * 0.5, force: 1.0 }) }
+        if d.up <= was.up { continue }
+        // It lifts whoever is over it. Anyone in the air there MUST land on top, or they would fall through the world.
+        let top = g.y + g.high * d.up
+        for i in 0..w.racers.len() {
+            let r = w.racers[i]
+            if !r.on && r.out <= 0.0 && r.y < top && r.y > g.y - 0.7 && g.over(r.x, r.z) {
+                w.racers[i].y = top
+                w.racers[i].vy = 0.0
+                w.racers[i].ground = top
+                w.racers[i].on = true
+            }
+        }
+    }
+}
+
+/// What a rival does about a gate nearby, or nothing if there is none to think about.
+pub fn World.mind_gates(mut w: World, i: u64, mut r: Racer) -> Option<Wish> {
+    if r.finish > 0 || r.out > 0.0 { return .None }
+    for k in 0..w.level.gates.len() {
+        let g = w.level.gates[k]
+        let (nx, nz) = g.way()
+        let far = ((g.x0 + g.x1) * 0.5 - r.x) * nx + ((g.z0 + g.z1) * 0.5 - r.z) * nz
+        if std.f32.abs(far) > 11.0 || r.x < g.x0 - 2.0 && nx == 0.0 || r.x > g.x1 + 2.0 && nx == 0.0 || r.z < g.z0 - 2.0 && nz == 0.0 || r.z > g.z1 + 2.0 && nz == 0.0 { continue }
+        if far > 0.3 && r.ground < g.y - 1.0 {
+            // Knocked down beside it, they may as well go round.
+            if r.on { w.go_round(mut r, 10.0) }
+            return .None
+        }
+        if far > 0.3 && r.y < g.y + g.high + 1.0 { return w.wait_at(k, i, far, mut r) }
+        if far < -0.3 && std.f32.abs(r.ground - g.y) < 1.0 { return w.spite_at(k, i, mut r) }
+    }
+    .None
+}
+
+/// Sets a racer off on the nearest way round that needs no gear.
+priv fn World.go_round(w: World, mut r: Racer, within: f32) {
+    let near = within
+    for n in 0..w.level.detours.len() {
+        let p = w.level.detours[n].points[0]
+        let d = std.f32.hypot(p.x - r.x, p.z - r.z)
+        if w.level.detours[n].gear == Gear.None && d < near { near = d; r.way = n.to_u32() + 1; r.step = 0 }
+    }
+}
+
+priv fn towards(r: Racer, x: f32, z: f32, pace: f32) -> Wish {
+    let d = std.f32.max(0.001, std.f32.hypot(x - r.x, z - r.z))
+    Wish { x: (x - r.x) / d * pace, z: (z - r.z) / d * pace }
+}
+
+/// Steers up any plank that leans on a gate, unless they are too far from its foot.
+priv fn World.up_plank(w: World, k: u64, r: Racer) -> Option<Wish> {
+    for p in w.planks {
+        if p.door != k.to_u32() + 1 { continue }
+        let long = std.f32.hypot(p.x1 - p.x0, p.z1 - p.z0)
+        let ax = (p.x1 - p.x0) / long
+        let az = (p.z1 - p.z0) / long
+        let t = (r.x - p.x0) * ax + (r.z - p.z0) * az
+        let off = std.f32.abs((r.x - p.x0) * az - (r.z - p.z0) * ax)
+        if t > long || (off > PLANK_HALF && (t > 0.0 || off > 5.0)) { continue }
+        let to = if off < PLANK_HALF { std.f32.max(0.0, t) + 1.8 } else { -0.6 }
+        return .Some(towards(r, p.x0 + ax * to, p.z0 + az * to, 1.0))
+    }
+    .None
+}
+
+/// In front of a gate: open it, let someone else open it, or get past it some other way.
+priv fn World.wait_at(mut w: World, k: u64, i: u64, far: f32, mut r: Racer) -> Option<Wish> {
+    let g = w.level.gates[k]
+    let d = w.doors[k]
+    let (nx, nz) = g.way()
+    if d.up <= 0.15 && d.holder == NOBODY {
+        // Aim for the opening, a little in from its ends.
+        let x = if nx == 0.0 { std.f32.clamp(r.x, g.x0 + 1.0, g.x1 - 1.0) } else { r.x + nx * 4.0 }
+        let z = if nz == 0.0 { std.f32.clamp(r.z, g.z0 + 1.0, g.z1 - 1.0) } else { r.z + nz * 4.0 }
+        return if x == r.x || z == r.z { .None } else { .Some(towards(r, x, z, 1.0)) }
+    }
+    // Waiting here is only half as bad as being stuck.
+    r.idle = std.f32.max(0.0, r.idle - DT * 0.5)
+    if r.gate != k.to_u32() + 1 { r.gate = k.to_u32() + 1; r.lean = w.roll() < 0.85 }
+    if w.up_plank(k, r) is .Some(up) { return .Some(up) }
+    let plank = r.holds(Gear.Plank)
+    if r.lean && plank < 2 && !r.pack[plank].down && d.up >= 1.0 {
+        let wish = Wish { x: nx, z: nz }
+        let (fx, fz) = std.f32.sin_cos(r.face)
+        let use_it = fx * nx + fz * nz > 0.93 && w.span(r).is_some()
+        if plank == 0 { wish.left = use_it } else { wish.right = use_it }
+        if far < 1.0 && !use_it { r.lean = false }
+        return .Some(wish)
+    }
+    if d.holder != NOBODY {
+        let o = w.racers[d.holder.to_u64()]
+        let rope = r.holds(Gear.Grapple)
+        let reach = std.f32.hypot(o.x - r.x, o.z - r.z)
+        if rope < 2 && r.tired <= 0.0 {
+            let wish = towards(r, o.x, o.z, if reach < YANK_REACH - 1.0 { 0.25 } else { 1.0 })
+            if w.aim(i) is .Some(a) { if !a.hook && a.id == d.holder { if rope == 0 { wish.left = true } else { wish.right = true } } }
+            return .Some(wish)
+        }
+        // Give up and go round, sooner or later.
+        if w.roll() < 0.02 { w.go_round(mut r, 16.0); if r.way > 0 { return .None } }
+    }
+    // The nearest one opens it, and the rest hang back and hope.
+    let mine = std.f32.hypot(g.opens.x - r.x, g.opens.z - r.z)
+    let left_to = false
+    for j in 0..w.racers.len() {
+        let o = w.racers[j]
+        if j == i || o.out > 0.0 || o.stun > 0.0 || o.way > 0 || o.finish > 0 { continue }
+        let theirs = std.f32.hypot(g.opens.x - o.x, g.opens.z - o.z)
+        if theirs < PAD || (o.rival && theirs < mine && theirs < 9.0) { left_to = true }
+    }
+    if d.opener != i.to_u32() && left_to && r.idle < 1.5 {
+        let back = std.f32.clamp((far - 1.7) * 0.8, -1.0, 1.0)
+        return .Some(Wish { x: nx * back, z: nz * back })
+    }
+    .Some(towards(r, g.opens.x, g.opens.z, std.f32.clamp(mine / 1.5, 0.0, 1.0)))
+}
+
+/// Just past a gate: now and then stay to hold it against whoever is behind, or go for whoever is holding it.
+priv fn World.spite_at(mut w: World, k: u64, i: u64, mut r: Racer) -> Option<Wish> {
+    let g = w.level.gates[k]
+    let d = w.doors[k]
+    if d.holder != NOBODY && d.holder != i.to_u32() {
+        r.stay = 0.0
+        r.gate = k.to_u32() + 1
+        let o = w.racers[d.holder.to_u64()]
+        let reach = std.f32.hypot(o.x - r.x, o.z - r.z)
+        if reach > 7.0 { return .None }
+        let (fx, fz) = std.f32.sin_cos(r.face)
+        let wish = towards(r, o.x, o.z, 1.0)
+        wish.shove = reach < 2.0 && r.rest <= 0.0 && fx * wish.x + fz * wish.z > 0.5
+        return .Some(wish)
+    }
+    let behind = false
+    let person = false
+    let close = false
+    for j in 0..w.racers.len() {
+        let o = w.racers[j]
+        if j == i || o.finish > 0 { continue }
+        if o.along < w.gate_miles[k] && o.along > w.gate_miles[k] - 26.0 { behind = true; if !o.rival { person = true } }
+        if o.along >= w.gate_miles[k] && std.f32.hypot(o.x - r.x, o.z - r.z) < 2.6 { close = true }
+    }
+    if r.spite != k.to_u32() + 1 {
+        // Nobody stops to do this with someone at their elbow.
+        if close { return .None }
+        r.spite = k.to_u32() + 1
+        if behind && w.roll() < (if person { 0.5 } else { 0.35 }) { r.stay = 0.8 + w.roll() * 2.4 }
+    }
+    if r.stay <= 0.0 { return .None }
+    if !behind || close || w.grip(k, i) <= 0.0 { r.stay = 0.0; return .None }
+    let mine = std.f32.hypot(g.bolts.x - r.x, g.bolts.z - r.z)
+    if d.holder == i.to_u32() { r.stay -= DT; r.idle = 0.0 }
+    .Some(towards(r, g.bolts.x, g.bolts.z, std.f32.clamp(mine / 1.5, 0.0, 1.0)))
+}

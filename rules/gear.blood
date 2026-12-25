@@ -32,7 +32,14 @@ pub struct Loose {
 
 /// A plank lying across something, from one end to the other.
 @derive(Copy)
-pub struct Laid { pub who: u32, pub slot: u32, pub x0: f32, pub y0: f32, pub z0: f32, pub x1: f32, pub y1: f32, pub z1: f32, pub left: f32 }
+pub struct Laid {
+    pub who: u32, pub slot: u32
+    pub x0: f32, pub y0: f32, pub z0: f32
+    pub x1: f32, pub y1: f32, pub z1: f32
+    pub left: f32
+    /// The gate it leans on, counting from 1.
+    pub door: u32 = 0
+}
 
 /// What a grapple would catch: a hook, or a racer.
 @derive(Copy)
@@ -106,7 +113,7 @@ pub fn World.span(w: World, r: Racer) -> Option<Laid> {
     w.reach(r, r.face)
 }
 
-/// Both ends need still ground, so a plank cannot rest on a raft.
+/// Both ends need something still, so a plank cannot rest on a raft. It can lean on a gate, which is too thin to lie on.
 priv fn World.reach(w: World, r: Racer, way: f32) -> Option<Laid> {
     if !r.on { return .None }
     let (fx, fz) = std.f32.sin_cos(way)
@@ -114,7 +121,7 @@ priv fn World.reach(w: World, r: Racer, way: f32) -> Option<Laid> {
     let edge: f32 = -1.0
     for i in 1..=PLANK_SEES {
         let s = i.to_f32() * 0.25
-        let h = w.level.ground(r.x + fx * s, r.z + fz * s).y
+        let (h, _) = w.still(r.x + fx * s, r.z + fz * s)
         if h < here - 1.0 || h > here + STEP { edge = s; break }
         here = h
     }
@@ -122,9 +129,9 @@ priv fn World.reach(w: World, r: Racer, way: f32) -> Option<Laid> {
     for i in 0..=36 {
         let s = edge + i.to_f32() * 0.25
         if s - edge > PLANK_REACH { break }
-        let h = w.level.ground(r.x + fx * (s + 0.1), r.z + fz * (s + 0.1)).y
+        let (h, door) = w.still(r.x + fx * (s + 0.1), r.z + fz * (s + 0.1))
         if h > here + PLANK_CLIMB { break }
-        if h < here - 2.6 || std.f32.abs(w.level.ground(r.x + fx * (s + 0.7), r.z + fz * (s + 0.7)).y - h) > STEP { continue }
+        if h < here - 2.6 || (door == 0 && std.f32.abs(w.level.ground(r.x + fx * (s + 0.7), r.z + fz * (s + 0.7)).y - h) > STEP) { continue }
         // A plank up a wall starts further back, or it would be too steep to run up, and pokes over the top, or the corner would stop them.
         let wall = h > here + STEP
         let end = s + (if wall { 0.3 } else { 0.8 })
@@ -134,7 +141,7 @@ priv fn World.reach(w: World, r: Racer, way: f32) -> Option<Laid> {
         let y0 = w.level.ground(x0, z0).y
         if std.f32.abs(y0 - here) > STEP { break }
         for f in w.level.rails { if std.f32.abs(f.y - here) < 1.0 && cross(x0, z0, x1, z1, f) { return .None } }
-        return .Some(Laid { who: 0, slot: 0, x0, y0, z0, x1, y1: h + (if wall { 0.25 } else { 0.0 }), z1, left: PLANK_STAYS })
+        return .Some(Laid { who: 0, slot: 0, x0, y0, z0, x1, y1: h + (if wall { 0.25 } else { 0.0 }), z1, left: PLANK_STAYS, door })
     }
     .None
 }
@@ -263,6 +270,8 @@ pub fn World.move_gear(mut w: World) {
         let r = w.racers[p.who.to_u64()]
         p.left -= DT
         if r.out > 0.0 || std.f32.hypot(r.x - (p.x0 + p.x1) * 0.5, r.z - (p.z0 + p.z1) * 0.5) > PLANK_LEASH { p.left = 0.0 }
+        // It falls when the gate it leans on opens.
+        if p.door > 0 { if w.doors[p.door.to_u64() - 1].up < 0.9 { p.left = 0.0 } }
         w.planks[k] = p
         if p.left <= 0.0 {
             w.racers[p.who.to_u64()].pack[p.slot.to_u64()].down = false
