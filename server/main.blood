@@ -28,10 +28,10 @@ priv fn serve(move site: Site, port: u16, address: str, rate: u64) needs { std.s
     let _ = std.os.into_raw(move door)
     let homes: Vec<str> = ["http://127.0.0.1:$at", "http://localhost:$at"]
     if address != "" { homes.push(address.clone()) }
-    let s = Server { site: move site, homes: move homes }
+    let s = Server { site: move site, homes: move homes, rate: rate.to_u32() }
     let poll = std.sys.Poll.open()?
     std.sys.Poll.register(mut poll, fd, std.sys.Token { raw: LISTENER }, std.sys.Interest.of(.Readable))?
-    std.sys.Stdio.write_out("Race your friends at http://127.0.0.1:$at/#room\n") ?? ()
+    std.sys.Stdio.write_out("Race your friends at http://127.0.0.1:$at/\n") ?? ()
     let ready = Vec.with_capacity<std.sys.PollEvent>(std.sys.POLL_BATCH)
     let every: u64 = 1_000_000_000 / rate
     let next = std.sys.Clock.now()

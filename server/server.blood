@@ -48,9 +48,9 @@ const OLD: u8 = 7
 
 pub const MOST_CONNS: u64 = 1200
 pub const MOST_ROOMS: u64 = 250
-/// Messages a connection may send at once, and how many more each second. A page sends 61 a second, and catches up after a pause.
+/// Messages a connection may send at once, and how many more for every tick. A page sends one a tick, and catches up after a pause.
 const BURST: u32 = 600
-const EACH_SECOND: u32 = 120
+const EACH_TICK: u32 = 2
 /// Asking for the whole tape counts as this many messages, because it can be long.
 const AGAIN_COSTS: u32 = 100
 /// Wrong codes from one connection, and from everybody together. With 20 letters to the power of 8, nobody can guess one.
@@ -92,6 +92,8 @@ pub struct Server {
     pub homes: Vec<str>
     pub conns: Vec<Conn> = []
     pub rooms: Vec<Room> = []
+    /// How many ticks it runs a second.
+    pub rate: u32 = 60
     wrong: u32 = 0
 }
 
@@ -440,7 +442,7 @@ pub fn Server.tidy(mut s: Server, mut poll: std.sys.Poller, now: u64) needs { st
     s.wrong -= std.num.min(s.wrong, 2)
     for i in 0..s.conns.len() {
         if s.conns[i].fd < 0 { continue }
-        s.conns[i].budget = std.num.min(BURST, s.conns[i].budget + EACH_SECOND / 4)
+        s.conns[i].budget = std.num.min(BURST, s.conns[i].budget + EACH_TICK * s.rate / 4)
         let waiting = s.conns[i].file > 0 || s.conns[i].outbox.len() > 0
         let idle = s.conns[i].room == NOBODY && now > s.conns[i].since + SILENT
         if idle || now > s.conns[i].heard + SILENT && s.conns[i].talks || waiting && now > s.conns[i].took + SILENT { s.hang_up(mut poll, i, now); continue }
