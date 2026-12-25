@@ -46,15 +46,15 @@ export default {
     await page.click('[data-course=switchback]'); await page.click('[data-course=pier]'); await page.waitForTimeout(1100); assert.equal((await now()).course, 'pier'); assert.deepEqual(wrong, [])
   },
   async places() {
-    const { page, wrong, snap } = await open(); await page.click('#play'); await page.evaluate(() => shove.race.auto(0, true)); await go(page); await page.waitForTimeout(1500); await page.click('summary')
+    const { page, wrong, snap } = await open(); await page.click('#play'); await page.evaluate(() => shove.race.auto(0, true)); await go(page); await page.waitForTimeout(1500); await page.click('#panel summary')
     for (const id of ['peaks', 'city', 'pier']) { await page.click(`[data-place=${id}]`); await page.waitForTimeout(700); await snap('place-' + id); assert.equal(await page.evaluate(() => shove.pick.place), id) }
     assert.deepEqual(wrong, [])
   },
   async remember() {
     const { page, wrong } = await open(), now = () => page.evaluate(() => [shove.pick.place, shove.pick.scheme, shove.chase.set.dist])
-    await page.keyboard.press('KeyT'); await page.keyboard.press('Digit2'); await page.click('summary'); await page.fill('#dist', '9'); assert.deepEqual(await now(), ['city', 'candy', 9])
+    await page.keyboard.press('KeyT'); await page.keyboard.press('Digit2'); await page.click('#panel summary'); await page.fill('#dist', '9'); assert.deepEqual(await now(), ['city', 'candy', 9])
     await page.reload(); await ready(page); assert.deepEqual(await now(), ['city', 'candy', 9])
-    await page.click('summary'); await page.click('#reset'); assert.deepEqual(await now(), ['city', 'candy', 5.6]); assert.deepEqual(wrong, [])
+    await page.click('#panel summary'); await page.click('#reset'); assert.deepEqual(await now(), ['city', 'candy', 5.6]); assert.deepEqual(wrong, [])
   },
   async demo() {
     const { page, wrong, snap, me } = await open(SHARP), a = await me()
