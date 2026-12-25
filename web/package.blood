@@ -3,5 +3,5 @@ Package {
     name: "web"
     caps: []
     deps: [Dep { name: "rules" }]
-    ffi: Ffi { symbols: ["race_*", "net_*"] }
+    ffi: Ffi { symbols: ["race_*", "net_*", "island_*"] }
 }

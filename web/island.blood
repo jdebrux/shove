@@ -1,0 +1,101 @@
+/// Islands and trips. A trip needs a race too, which `race_open` makes from the island's level.
+namespace web
+
+/// Makes an island and returns its handle. The same seed and hardness always make the same one.
+@export("island_open")
+pub fn island_open(seed: u32, hard: u32) -> u64 { std.hot.box_new<rules.Island>(rules.Island.make(seed, hard)) }
+
+@export("island_close")
+pub fn island_close(handle: u64) { let _ = std.hot.try_box_take<rules.Island>(handle) }
+
+/// Writes text if there is room, and returns how much room it needs.
+priv fn write(text: str, mut out: [u8]) -> u32 {
+    if text.len() <= out.len() { for i in 0..text.len() { out[i] = text.byte(i) } }
+    text.len().to_u32()
+}
+
+/// Writes everything about an island as JSON, level included.
+@export("island_text")
+pub fn island_text(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(n) = std.hot.try_box_take<rules.Island>(handle) else { return 0 }
+    defer { std.hot.box_put<rules.Island>(handle, move n) }
+    write(std.json.encode<rules.Island>(n), mut out)
+}
+
+/// A trip and the guide who can play it.
+struct Outing { trip: rules.Trip, guide: rules.Guide }
+
+/// Sets off for an island with 1, a plank, or 2, a grapple. `race` MUST be a new race on the island's level, with a seat for each lair. It uses up the island's handle.
+@export("island_start")
+pub fn island_start(handle: u64, race: u64, gear: u32) -> u64 {
+    let .Some(n) = std.hot.try_box_take<rules.Island>(handle) else { return 0 }
+    let .Some(w) = std.hot.try_box_take<rules.World>(race) else { return 0 }
+    defer { std.hot.box_put<rules.World>(race, move w) }
+    std.hot.box_new<Outing>(Outing { trip: rules.Trip.start(move n, mut w, if gear == 2 { rules.Gear.Grapple } else { rules.Gear.Plank }), guide: rules.Guide.new(1) })
+}
+
+@export("island_end")
+pub fn island_end(handle: u64) { let _ = std.hot.try_box_take<Outing>(handle) }
+
+@export("island_step")
+pub fn island_step(handle: u64, race: u64) {
+    let .Some(o) = std.hot.try_box_take<Outing>(handle) else { return }
+    defer { std.hot.box_put<Outing>(handle, move o) }
+    let .Some(w) = std.hot.try_box_take<rules.World>(race) else { return }
+    defer { std.hot.box_put<rules.World>(race, move w) }
+    o.trip.step(mut w)
+}
+
+/// Lets a guide choose the player's next wish. `greed` runs from 0, who takes no risks, to 2.
+@export("island_guide")
+pub fn island_guide(handle: u64, race: u64, greed: u32) {
+    let .Some(o) = std.hot.try_box_take<Outing>(handle) else { return }
+    defer { std.hot.box_put<Outing>(handle, move o) }
+    let .Some(w) = std.hot.try_box_take<rules.World>(race) else { return }
+    defer { std.hot.box_put<rules.World>(race, move w) }
+    o.guide.greed = greed
+    o.trip.guide(mut w, mut o.guide)
+}
+
+@export("island_print")
+pub fn island_print(handle: u64, race: u64) -> u32 {
+    let .Some(o) = std.hot.try_box_take<Outing>(handle) else { return 0 }
+    defer { std.hot.box_put<Outing>(handle, move o) }
+    let .Some(w) = std.hot.try_box_take<rules.World>(race) else { return 0 }
+    defer { std.hot.box_put<rules.World>(race, move w) }
+    o.trip.print(w)
+}
+
+/// Writes a trip as numbers: a header, pieces, pests, shells, then shells that have been knocked loose. page/island.js reads it.
+@export("island_read")
+pub fn island_read(handle: u64, mut out: [f32]) -> u32 {
+    let .Some(o) = std.hot.try_box_take<Outing>(handle) else { return 0 }
+    defer { std.hot.box_put<Outing>(handle, move o) }
+    let at: u64 = 0
+    let over = match o.trip.over { rules.Over.No => 0.0f32, rules.Over.Back => 1.0, rules.Over.Caught => 2.0 }
+    for v in [o.trip.secs(), o.trip.water, o.trip.coins.to_f32(), over, o.trip.boat, o.trip.robbed.to_f32(), o.trip.pieces.len().to_f32(), o.trip.pests.len().to_f32(), o.trip.shells.len().to_f32(), o.trip.spilt.len().to_f32()] { put(mut out, mut at, v) }
+    for p in o.trip.pieces {
+        let place = match p.at { rules.Where.Lying => 0.0f32, rules.Where.Haul => 1.0, rules.Where.Held => 2.0, rules.Where.Nest => 3.0, rules.Where.Loose => 4.0, rules.Where.Gone => 5.0 }
+        for v in [place, p.by.to_f32(), p.since.to_f32(), p.x, p.y, p.z] { put(mut out, mut at, v) }
+    }
+    for q in o.trip.pests {
+        let mind = match q.mind { rules.Mind.Rest => 0.0f32, rules.Mind.Notice => 1.0, rules.Mind.Chase => 2.0, rules.Mind.Carry => 3.0, rules.Mind.Gloat => 4.0, rules.Mind.Home => 5.0, rules.Mind.Watch => 6.0, rules.Mind.Leap => 7.0, rules.Mind.Dizzy => 8.0 }
+        for v in [q.who.to_f32(), mind, q.left, q.holds.to_f32()] { put(mut out, mut at, v) }
+    }
+    for s in o.trip.shells { put(mut out, mut at, flag(s)) }
+    for s in o.trip.spilt { for v in [s.x, s.y, s.z] { put(mut out, mut at, v) } }
+    at.to_u32()
+}
+
+/// Adds the haul to a saved stash and writes the new one, once. Returns its length, or 0 if there is no haul to bank or the stash is a bad one.
+/// If `out` is too short nothing is banked, and the length says how much room it needs.
+@export("island_bank")
+pub fn island_bank(handle: u64, stash: [u8], mut out: [u8]) -> u32 {
+    let .Some(o) = std.hot.try_box_take<Outing>(handle) else { return 0 }
+    defer { std.hot.box_put<Outing>(handle, move o) }
+    let s = try { rules.Stash.load(stash)? } catch { rules.BadStash => return 0 }
+    if !o.trip.bank(mut s).is_some() { return 0 }
+    let long = write(std.json.encode<rules.Stash>(s), mut out)
+    if long.to_u64() > out.len() { o.trip.banked = false }
+    long
+}

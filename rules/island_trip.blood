@@ -126,7 +126,6 @@ pub fn Trip.step(mut t: Trip, mut w: World) {
     t.water = t.island.water(secs)
     w.level.sea = t.water - WADE
     t.mark_camp(mut w)
-    for k in 0..t.pests.len() { t.mind(mut w, k) }
     if t.over != Over.No { w.racers[0].wish = Wish {} }
     w.step()
     t.hush = std.f32.max(0.0, t.hush - DT)
@@ -142,6 +141,7 @@ pub fn Trip.step(mut t: Trip, mut w: World) {
     }
     t.tumble(mut w)
     t.snatch(mut w)
+    for k in 0..t.pests.len() { t.mind(mut w, k) }
 }
 
 /// Remembers which ground to come back to: the last one stood on that is still above the water.
@@ -224,7 +224,7 @@ priv fn Trip.wash(mut t: Trip, mut w: World, k: u64) {
     w.say(WASHED, 0, w.racers[0], k.to_f32())
 }
 
-priv fn near(r: Racer, x: f32, y: f32, z: f32, reach: f32) -> bool { r.stun <= 0.0 && r.out <= 0.0 && std.f32.hypot(r.x - x, r.z - z) < reach && std.f32.abs(r.y - y) < 1.5 }
+priv fn touching(r: Racer, x: f32, y: f32, z: f32, reach: f32) -> bool { r.stun <= 0.0 && r.out <= 0.0 && std.f32.hypot(r.x - x, r.z - z) < reach && std.f32.abs(r.y - y) < 1.5 }
 
 /// The player picks up whatever they touch.
 priv fn Trip.gather(mut t: Trip, mut w: World) {
@@ -232,7 +232,7 @@ priv fn Trip.gather(mut t: Trip, mut w: World) {
     for k in 0..t.pieces.len() {
         let p = t.pieces[k]
         if p.at != Where.Lying && p.at != Where.Loose && p.at != Where.Nest { continue }
-        if p.at == Where.Loose && p.age < (if p.by == 0 { 1.5 } else { 0.3 }) || !near(r, p.x, p.y, p.z, GRAB) { continue }
+        if p.at == Where.Loose && p.age < (if p.by == 0 { 1.5 } else { 0.3 }) || !touching(r, p.x, p.y, p.z, GRAB) { continue }
         if t.haul() >= MOST_HAUL {
             let .Some(worst) = t.pick(true) else { continue }
             if t.pieces[worst].quirk.rare() >= p.quirk.rare() {
@@ -250,9 +250,9 @@ priv fn Trip.gather(mut t: Trip, mut w: World) {
         w.say(FOUND, 0, r, k.to_f32())
     }
     let got: u32 = 0
-    for k in 0..t.shells.len() { let d = t.island.shells[k]; if t.shells[k] && near(r, d.x, d.y, d.z, 1.25) { t.shells[k] = false; got += 1 } }
+    for k in 0..t.shells.len() { let d = t.island.shells[k]; if t.shells[k] && touching(r, d.x, d.y, d.z, 1.25) { t.shells[k] = false; got += 1 } }
     let kept: Vec<Spilt> = []
-    for s in t.spilt { if s.age > 0.8 && near(r, s.x, s.y, s.z, 1.25) { got += 1 } else { kept.push(s) } }
+    for s in t.spilt { if s.age > 0.8 && touching(r, s.x, s.y, s.z, 1.25) { got += 1 } else { kept.push(s) } }
     t.spilt = move kept
     if got > 0 { t.coins += got; w.say(SHELL, 0, r, got.to_f32()) }
 }
@@ -265,7 +265,7 @@ priv fn Trip.snatch(mut t: Trip, mut w: World) {
         let r = w.racers[q.who.to_u64()]
         for k in 0..t.pieces.len() {
             let p = t.pieces[k]
-            if p.at != Where.Loose || p.age < (if p.by == q.who { 2.0 } else { 0.4 }) || !near(r, p.x, p.y, p.z, GRAB) { continue }
+            if p.at != Where.Loose || p.age < (if p.by == q.who { 2.0 } else { 0.4 }) || !touching(r, p.x, p.y, p.z, GRAB) { continue }
             t.pieces[k].at = Where.Held
             t.pieces[k].by = q.who
             t.pests[i].holds = k.to_u32() + 1

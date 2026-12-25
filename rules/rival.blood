@@ -73,7 +73,7 @@ priv fn World.detour(w: World, i: u64, mut r: Racer) -> Option<Wish> {
 
 /// Rivals chase thieves and bunch up on long courses only. Short ones are over too soon for either.
 const LONG: f32 = 400.0
-pub fn World.long(w: World) -> bool { w.miles[w.level.finish.to_u64()] >= LONG }
+pub fn World.long(w: World) -> bool { !w.roam && w.miles[w.level.finish.to_u64()] >= LONG }
 
 /// How hard a rival runs when they are `ahead` metres in front of the leading person. It changes little by little, so that nobody sees it.
 priv fn keep_close(ahead: f32) -> f32 {

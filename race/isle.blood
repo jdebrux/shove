@@ -1,0 +1,15 @@
+/// Runs a trip from the command line, to check that every machine makes the same island and the same trip.
+namespace race
+
+priv fn number(s: str) -> u32 { std.num.parse_u32(s) ?? 1 }
+
+priv fn isle(args: Vec<str>) needs { std.sys.Stdio } {
+    let island = rules.Island.make(number(args[1]), number(args[2]))
+    let text = std.json.encode<rules.Level>(island.level)
+    let level = try { rules.Level.load(text)? } catch { rules.BadLevel { why } => { std.sys.Stdio.write_out("bad island: ${why}\n") ?? (); return } }
+    let w = rules.World.new(move level, number(args[1]), 1, 1 + island.lairs.len().to_u32())
+    let t = rules.Trip.start(move island, mut w, if args[3] == "2" { rules.Gear.Grapple } else { rules.Gear.Plank })
+    let g = rules.Guide.new(number(args[4]))
+    while t.over == rules.Over.No { t.guide(mut w, mut g); t.step(mut w) }
+    std.sys.Stdio.write_out("${t.print(w)} ${t.clock} ${t.haul()} ${t.coins}\n") ?? ()
+}

@@ -1,5 +1,6 @@
 /// `race LEVEL SEED TICKS` prints how a race between rivals went, and its fingerprint.
 /// `race worth LEVEL RACES` prints what gear is worth. test/worth.mjs reads it.
+/// `race isle SEED HARD GEAR GREED` prints how a trip to an island went. test/extra/island.mjs reads it.
 namespace race
 
 struct Usage {}
@@ -8,6 +9,7 @@ priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(line) ?
 
 pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let args = std.os.args()
+    if args.len() == 5 && args[0] == "isle" { isle(args); return }
     if args.len() < 3 { say("race LEVEL SEED TICKS\nrace worth LEVEL RACES\n"); return }
     let worth = args[0] == "worth"
     let bytes = std.sys.Fs.read_regular_bounded(if worth { args[1] } else { args[0] }, 1_000_000) ?? std.bytes.Bytes.new()
