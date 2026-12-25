@@ -96,9 +96,16 @@ export default {
       assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [x, y]), 'view', `the player can be seen at ${x | 0},${y | 0}`); assert.deepEqual(wrong, [])
     }
   },
-  /** A menu that hides the race MUST NOT cost anything to draw. */
-  async idle() {
-    const { page, wrong } = await open(), drawn = async () => { await page.waitForTimeout(200); return page.evaluate(() => new Promise(done => { const { screen } = shove, { draw } = screen; let n = 0; screen.draw = (...a) => { n++; draw.apply(screen, a) }; setTimeout(() => { delete screen.draw; done(n) }, 400) })) }
-    assert.equal(await drawn(), 0); await page.click('[data-mode=race]'); assert.equal(await drawn(), 0); await page.click('[data-course=pier]'); await at(page, 'ready'); assert.ok(await drawn() > 3); assert.deepEqual(wrong, [])
+  /** Rivals race behind the menu, watched from one place and then another, without a sound and at half the frame rate. */
+  async backdrop() {
+    const { page, wrong } = await open(), now = () => page.evaluate(() => ({ along: Math.max(...shove.race.racers.map(r => r.along)), eye: shove.chase.lens.position.toArray(), shot: shove.film.shot }))
+    await page.click('[data-mode=race]'); await page.evaluate(() => { globalThis.heard = 0; const { play } = shove.sound; shove.sound.play = name => { heard++; play.call(shove.sound, name) } })
+    const a = await now(); await page.waitForFunction(x => Math.max(...shove.race.racers.map(r => r.along)) > x.along + 25 && shove.film.shot !== x.shot, a, { timeout: 25000 }); assert.notDeepEqual((await now()).eye, a.eye)
+    const frames = await page.evaluate(() => new Promise(done => { const { screen } = shove, { draw } = screen; let n = 0; screen.draw = (...a) => { n++; draw.apply(screen, a) }; setTimeout(() => { delete screen.draw; done(n) }, 1000) })); assert.ok(frames > 15 && frames < 36, `${frames} frames in a second`)
+    // Once everyone is home, it starts again.
+    await page.evaluate(() => { const { race } = shove; globalThis.was = race; for (let i = 0; i < 18000 && !race.racers.every(r => r.finish); i++) race.step() }); await page.waitForFunction(() => shove.race !== was && !shove.playing, null, { timeout: 4000 })
+    // An island has someone exploring it.
+    await page.click('.back >> visible=true'); await page.click('[data-mode=trip]'); await at(page, 'isles'); const from = await page.evaluate(() => [shove.race.racers[0].x, shove.race.racers[0].z]); await page.waitForFunction(([x, z]) => shove.race.island && Math.hypot(shove.race.racers[0].x - x, shove.race.racers[0].z - z) > 4, from, { timeout: 15000 })
+    assert.equal(await page.evaluate(() => heard), 0, 'it makes no noise'); assert.deepEqual(wrong, [])
   },
 }

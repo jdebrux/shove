@@ -1,11 +1,11 @@
 #trip-news{background:var(--bad);color:#fff;border-radius:22px;padding:12px 18px;font-weight:700}
-.notes{display:flex;flex-wrap:wrap;gap:4px 24px;justify-content:space-between;font-weight:700}
+.notes{display:flex;flex-wrap:wrap;gap:4px 24px;justify-content:space-between;font-weight:700;padding:10px 20px;border-radius:22px;background:var(--paper)}
 #stash{container-type:inline-size}#stash.empty{display:none}#stash ul{margin:0;padding:0}#stash[open]{padding-bottom:6px}
 #stash li{display:grid;grid-template-columns:30px 1fr auto;gap:4px 12px;align-items:center;list-style:none;margin-top:10px;padding:14px 16px;border-radius:22px;background:var(--soft)}#stash li svg{width:30px;height:30px;color:var(--ink)}
 #stash li b,#stash li span{display:block}#stash li b{color:var(--ink)}#stash .kind{font-weight:700}#stash .pips{display:inline;letter-spacing:1px}#stash li button{background:var(--paper)}#stash li button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 @container(max-width:460px){#stash li button{grid-column:2;justify-self:start}}
 /* A phone held upright has room for one island across, with its words beside it. */
-@media(max-width:599px){#offers{grid-template-columns:1fr}#offers .card{display:grid;grid-template-columns:42% 1fr;grid-template-rows:auto auto 1fr;padding:0 0 14px;column-gap:0}#offers canvas{grid-row:1/4;height:100%;min-height:158px;margin-bottom:-14px;height:calc(100% + 14px)}#offers .card b{font-size:18px;margin-top:14px}}
+@media(max-width:599px){#offers{grid-template-columns:1fr}#offers .card{display:grid;grid-template-columns:42% 1fr;grid-template-rows:auto auto 1fr;padding:0 0 14px;column-gap:0}#offers canvas{grid-row:1/4;min-height:124px;margin-bottom:-14px;height:calc(100% + 14px)}#offers .card b{font-size:18px;margin-top:14px}}
 #trip-hud{position:fixed;left:var(--edge);top:var(--top);display:grid;gap:10px;width:186px;padding:14px 18px;border-radius:26px;background:var(--deep);color:var(--paper);pointer-events:none;font-weight:700;font-size:16px;line-height:1.2}
 #trip-hud .tide b{display:block;font-variant-numeric:tabular-nums}#trip-hud .track{display:block;position:relative;height:10px;margin-top:7px;border-radius:5px;background:#4a62ab;overflow:hidden}#trip-hud .fill{position:absolute;inset:0;background:var(--soft);transform-origin:left}#trip-hud .mark{position:absolute;top:0;width:3px;height:10px;background:var(--pop)}
 #trip-hud .tide[data-now=soon] b{color:var(--pop)}#trip-hud .tide[data-now=rising]{margin:-7px -10px 0;padding:7px 10px 9px;border-radius:16px;background:var(--bad)}

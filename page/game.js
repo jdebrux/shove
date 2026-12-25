@@ -3,6 +3,7 @@ import * as T from 'three'
 import { between, turning, CUE, TICK } from './race.js'
 import { Pose } from './pose.js'
 import { Chase } from './camera.js'
+import { Film } from './film.js'
 import { Screen } from './draw.js'
 import { Controls } from './controls.js'
 import { sound } from './sound.js'
@@ -20,13 +21,13 @@ export const place = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th')
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const phone = matchMedia('(pointer: coarse)').matches, detail = phone ? 0.7 : 1
 
-const screen = new Screen($('view')), chase = new Chase(), poses = Array.from({ length: RACERS }, (_, n) => new Pose(n))
+const screen = new Screen($('view')), chase = new Chase(), film = new Film(), poses = Array.from({ length: RACERS }, (_, n) => new Pose(n))
 const cast = buildCast(detail), gear = buildGear(detail, cast); screen.scene.add(cast.root, gear.root)
-let bank = 0, last = 0
+let bank = 0, last = 0, drawn = 0
 
 /** The one shared state. Modes read it, and change it only through its functions. page/menu.js adds a few more. */
 export const game = {
-  screen, chase, poses, cast, sound, phone, detail,
+  screen, chase, film, poses, cast, sound, phone, detail,
   /** The race being drawn, which of its racers is the player, and whether a person is playing it. */
   race: null, me: 0, playing: false, paused: false, time: 0,
   /** The mode chosen on the menu. page/modes.js says what one can do. */
@@ -35,8 +36,10 @@ export const game = {
   course: null, view: null, pick: { course: '', place: '', scheme: '', gear: 1 },
   /** The scenery and colours the player wants on every course. An empty one leaves it to the course. */
   look: { place: '', scheme: '' },
-  /** Whether the menu hides the whole race. Nothing moves or is drawn then. */
+  /** Whether a screen of the menu fills the window, so that keys for the race do nothing. */
   covered: false,
+  /** Whether rivals race behind the menu, watched by the camera in page/film.js. */
+  backdrop: false,
   /** The courses on the menu, and what loads one: `load.url(address)` or `load.bytes(bytes)`. */
   list: [], load: null,
   tell: words.tell, choose, wear, restyle, travel, enter, photo, show, menu, start, end, order, puff, resize: () => screen.resize(chase.lens),
@@ -80,7 +83,7 @@ async function travel(id, as) {
 }
 
 const above = new T.PerspectiveCamera(40, 1, 1, 3000)
-/** Takes a picture of a course from above. The menu MUST cover the race meanwhile, because this borrows the screen. */
+/** Takes a picture of a course from above. */
 function photo(canvas, { level }, id, as = {}) {
   const { place, scheme } = known({ place: level.place, scheme: level.colours, ...as }), view = world(id, level, place), all = [...level.blocks, ...level.rafts.map(r => ({ x0: r.x - r.half_x, x1: r.x + r.half_x, z0: r.z - r.half_z, z1: r.z + r.half_z }))]
   const least = k => Math.min(...all.map(b => b[k])), most = k => Math.max(...all.map(b => b[k])), x = (least('x0') + most('x1')) / 2, z = (least('z0') + most('z1')) / 2, far = Math.hypot(most('x1') - least('x0'), most('z1') - least('z0')) / 2 / Math.tan(20 * Math.PI / 180) * 0.8
@@ -88,6 +91,8 @@ function photo(canvas, { level }, id, as = {}) {
   const { width, height } = screen.gl.domElement, side = Math.min(width, height); above.aspect = width / height; above.fov = 2 * Math.atan(Math.tan(20 * Math.PI / 180) * height / side) * 180 / Math.PI; above.position.set(x + far * 0.42, far * 0.62, z + far * 0.66); above.lookAt(x, 0, z); above.updateProjectionMatrix()
   screen.draw(above, x, z, null, 0); canvas.width = canvas.height = Math.min(640, side); canvas.getContext('2d').drawImage(screen.gl.domElement, (width - side) / 2, (height - side) / 2, side, side, 0, 0, canvas.width, canvas.height)
   hidden.forEach(([o, was]) => { o.visible = was }); if (view !== game.view) { view.root.visible = false; game.view.root.visible = true } paint(pick.scheme, game.view.space)
+  // The screen was borrowed, so the race goes back on it before anyone sees.
+  if (game.race) draw(bank / TICK)
 }
 
 // Puffs of dust and spray.
@@ -104,7 +109,8 @@ function movePuffs(dt) {
 
 /** Turns what happened in a tick into sound and dust. */
 function hear(event) {
-  const { cue, who, x, y, z, force } = event, mine = who === game.me, me = game.race.racers[game.me], near = Math.hypot(x - me.x, z - me.z) < 14
+  // A race behind the menu makes dust, and no noise.
+  const { cue, who, x, y, z, force } = event, mine = game.playing && who === game.me, me = game.race.racers[game.me], near = game.playing && Math.hypot(x - me.x, z - me.z) < 14
   if (cue === CUE.JUMPED) { puff(x, y + 0.1, z, 3, 1.4, 0.7); if (mine) sound.play('jump') }
   if (cue === CUE.LANDED) { poses[who].squash = force; if (force > 0.4) { puff(x, y + 0.1, z, 4, 1.8, 0.8); if (mine) sound.play('land') } }
   if (cue === CUE.SPLASHED) { puff(x, game.course.level.sea - 0.2, z, 9, 6, 1.6); if (near) sound.play(game.view.fall.sound) }
@@ -119,14 +125,14 @@ function hear(event) {
 /** Swaps in a race to draw. `me` is the player's seat, and `playing` is false for the race behind the menu. */
 function show(race, { me = 0, playing = true } = {}) {
   game.paused = false; game.race?.close(); Object.assign(game, { race, me, playing }); bank = 0
-  const r = race.racers[me]; chase.cut(r.face, r.y); words.fresh(race)
+  const r = race.racers[me]; chase.cut(r.face, r.y); film.cut(); words.fresh(race)
   $('end').hidden = true; $('big').textContent = ''; $('gear').hidden = $('hud').hidden = !playing
   game.shown(); if (playing) $('view').focus()
 }
-/** Swaps the race for one that has not begun, which waits at the start behind the menu. The player has `gear` on their back. */
+/** Swaps the race for one that has not begun, to go behind the menu. The player has `gear` on their back. */
 function menu(gear = pick.gear) {
   if (game.playing) game.mode.leave?.()
-  show(game.course.start({ seed: 1, people: 0, total: RACERS, gear }), { playing: false })
+  show(game.course.start({ seed: seed(), people: 0, total: RACERS, gear }), { playing: false })
 }
 function start() { sound.wake(); game.mode.start() }
 /** The racers, from first to last. */
@@ -160,7 +166,7 @@ function step() {
   gear.remember(race); race.step(); race.events.forEach(hear)
   if (game.playing) game.mode.tick?.()
   const left = Math.ceil(race.countdown)
-  if (left !== was) sound.play(left ? 'tick' : 'go')
+  if (left !== was && game.playing) sound.play(left ? 'tick' : 'go')
 }
 
 function draw(t) {
@@ -180,11 +186,11 @@ function draw(t) {
   })
   // Puffs shrink near the lens, so a scuffle never hides who took what.
   puffs.forEach((p, i) => { const o = dust[i]; o.visible = p.left > 0; if (o.visible) { o.position.set(p.x, p.y, p.z); o.scale.setScalar(Math.max(0.01, p.size * Math.sin(p.left * Math.PI * 0.85 + 0.3) * Math.min(1, Math.max(0, (o.position.distanceTo(chase.lens.position) - 2.5) / 4)))) } })
-  const at = poses[ME].at, hint = running ? race.hint(ME) : null
+  const at = poses[ME].at, hint = running ? race.hint(ME) : null, far = game.backdrop ? 0 : 15, focus = game.backdrop ? film.look : at
   gear.draw(race, poses, chase.lens, hint, ME, game.time, t); if (hint) words.showGear(race.racers[ME], hint, ME)
   race.draw?.(t)
   if (playing) game.mode.draw?.(t)
-  screen.draw(chase.lens, at.x + Math.sin(chase.yaw) * 15, at.z + Math.cos(chase.yaw) * 15, playing && at, game.time)
+  screen.draw(chase.lens, focus.x + Math.sin(chase.yaw) * far, focus.z + Math.cos(chase.yaw) * far, playing && at, game.time)
 }
 
 function banner(me) {
@@ -199,17 +205,22 @@ function frame(now) {
   const real = (now - last) / 1000, dt = Math.min(0.05, Math.max(0.001, real)); last = now
   if (game.mode.frame?.(dt)) return
   game.steer(dt)
-  if (game.covered) return
-  screen.tune(real, now, chase.lens)
+  // Behind the menu, half as many frames are plenty, and save battery.
+  if (!game.playing && now - drawn < 30) return
+  const passed = Math.min(0.05, Math.max(0.001, (now - drawn) / 1000)); drawn = now
+  if (game.playing) screen.tune(real, now, chase.lens)
   if (!game.paused) {
-    game.time += dt; bank += dt * (game.race.pace ?? 1)
-    // Behind the menu they only stand and breathe.
-    while (bank >= TICK) { bank -= TICK; if (game.playing) step() }
+    game.time += passed; bank += passed * (game.race.pace ?? 1)
+    // Behind the last screen everyone waits at the start.
+    while (bank >= TICK) { bank -= TICK; if (game.playing || game.backdrop) step() }
+    // A race behind the menu that is over, or stuck, starts again.
+    if (game.backdrop && (game.race.racers.every(r => r.finish) || game.race.clock > 240)) menu()
     const { race } = game, t = bank / TICK, me = race.racers[game.me]
-    race.racers.forEach((r, i) => poses[i].advance(r, t, dt, game.time))
-    words.fade(dt); movePuffs(dt); chase.follow(me, poses[game.me], race, dt, controls.drag)
+    race.racers.forEach((r, i) => poses[i].advance(r, t, passed, game.time))
+    words.fade(passed); movePuffs(passed)
+    if (game.backdrop) film.follow(chase.lens, race, poses, game.course.level, passed); else chase.follow(me, poses[game.me], race, passed, controls.drag)
     if (game.playing) { banner(me); words.advise(game, me) }
-  } else if (!$('menu').hidden) chase.follow(game.race.racers[game.me], poses[game.me], game.race, dt, null) // Camera settings show at once, even while paused.
+  } else if (!$('menu').hidden) chase.follow(game.race.racers[game.me], poses[game.me], game.race, passed, null) // Camera settings show at once, even while paused.
   draw(bank / TICK)
 }
-export function run() { requestAnimationFrame(t => { last = t; frame(t); $('load').remove(); $('modes').inert = false }) }
+export function run() { requestAnimationFrame(t => { last = t; frame(t); document.body.classList.add('live'); $('load').remove(); $('modes').inert = false }) }

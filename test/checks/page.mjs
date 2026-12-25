@@ -81,7 +81,11 @@ export default {
     await touch('touchStart', { x: 100, y: 540, id: 1 }, { x: 330, y: 700, id: 2 }); await page.waitForFunction(() => !shove.race.racers[0].on, null, { timeout: 1500 }); await snap('phone')
     await touch('touchEnd'); assert.ok((await me()).z < a.z - 3, 'the stick runs forward'); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); assert.deepEqual(wrong, [])
   },
-  async calm() { const { page } = await open({ reducedMotion: 'reduce' }); assert.equal(await page.evaluate(() => shove.chase.set.swing), false) },
+  /** With less motion, nothing swings, and nobody runs behind the menu. */
+  async calm() {
+    const { page } = await open({ reducedMotion: 'reduce' }), now = () => page.evaluate(() => [shove.chase.set.swing, shove.race.racers.map(r => r.along), shove.chase.lens.position.toArray()])
+    const a = await now(); await page.waitForTimeout(4500); assert.equal(a[0], false); assert.deepEqual(await now(), a)
+  },
   async cost() {
     for (const at of ['#pier', '#switchback', '#station', '#toys']) {
       const { page } = await open(SHARP, at); await page.click('#play'); await page.evaluate(() => shove.race.auto(0, true)); await go(page)

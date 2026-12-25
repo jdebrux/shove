@@ -89,6 +89,7 @@ npm test        # every check, after a build
 | `levels/` | Levels, as data |
 | `page/` | Drawing, camera, controls and sound |
 | `page/menu.js`, `page/style.css` | The screens of the menu, the way between them, and how everything looks |
+| `page/film.js` | The camera that watches rivals race behind the menu |
 | `page/pad.js` | Reading a gamepad, and moving from button to button with it |
 | `page/art/` | The logo, stickers and course pictures. `brand/` draws all but the course pictures |
 | `page/net.js` | The page's side of an online race: guessing ahead, and going back when a guess was wrong |

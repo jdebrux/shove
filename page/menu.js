@@ -12,15 +12,23 @@ const { chase, sound, look } = game, menu = $('menu'), sheet = $('paused')
 /** The screen on show, where Settings was opened from, and whether it is open over a race. */
 let at = 'home', from = 'home', over = false
 const open = () => menu.querySelector(`.screen[data-at="${at}"]`)
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
-/** Centres the race in what the menu leaves free. A screen that stands aside is beside it, or below it on a tall window. */
+/** Centres the race in what the menu leaves free: beside or above a screen that stands aside, or between the top and bottom of a full one. */
 function fit() {
-  const r = !menu.hidden && !game.covered && open().getBoundingClientRect()
-  if (!r) chase.aim(innerWidth, innerHeight); else if (r.left > 1) chase.aim(r.left, innerHeight, 1.25); else chase.aim(innerWidth, r.top + 24, 1.5)
+  if (menu.hidden) return chase.aim(innerWidth, innerHeight)
+  const screen = open(), r = screen.getBoundingClientRect()
+  if (screen.matches('.aside')) return r.left > 1 ? chase.aim(r.left, innerHeight, 1.25) : chase.aim(innerWidth, r.top + 24, 1.5)
+  const all = [...screen.children].filter(e => e.checkVisibility()).map(e => e.getBoundingClientRect())
+  let most = 60, mid = innerHeight
+  for (let i = 1; i < all.length; i++) { const a = all[i - 1].bottom, b = all[i].top; if (b - a > most) { most = b - a; mid = a + b } }
+  chase.aim(innerWidth, mid)
 }
 /** Puts the right thing in front, the race or the menu. */
 function settle() {
   const up = !game.playing || over; menu.hidden = !up; game.covered = up && !open().classList.contains('aside'); document.body.classList.toggle('on', !up)
+  // The last screen shows what the player picked, so everyone waits for it. Less motion means nobody runs at all.
+  game.backdrop = !game.playing && !calm.matches && (at === 'settings' ? from : at) !== 'ready'
   $('pause').hidden = up || !$('end').hidden; $('pause').lastElementChild.textContent = game.mode.quick ? game.mode.out : 'Pause'; $('pause').firstElementChild.toggleAttribute('hidden', !!game.mode.quick); fit()
 }
 /** Keeps the address one that leads back here. */
@@ -34,7 +42,7 @@ function go(id) {
   if (id === 'courses') { $('own').hidden = game.mode.live || !$('own').querySelector('button'); menu.querySelectorAll('[data-course]').forEach(b => b.setAttribute('aria-current', b.dataset.course === game.last)) }
   if (id === 'ready') { const { name, about, go } = game.mode.card(); $('name').textContent = name; $('about').textContent = about; $('play').textContent = go; for (const m of MODES) if (m.extras) m.extras.hidden = m !== game.mode }
   if (id === 'settings') { $('scenery').hidden = over && !!game.mode.dress; mark() }
-  settle(); develop(); menu.scrollTop = open().scrollTop = 0
+  settle(); menu.scrollTop = open().scrollTop = 0; fit(); develop()
   if (id !== 'settings') address()
   // Before the first key or tap, a ring round a button would only look odd.
   if (navigator.userActivation?.hasBeenActive !== false || document.body.matches('.pad')) ready()
@@ -92,7 +100,7 @@ async function choose(id) { if (game.mode.course) game.mode.course(id); else if 
 const frame = () => new Promise(d => requestAnimationFrame(() => requestAnimationFrame(d)))
 let round = 0
 /** Takes the pictures that are missing from the open screen, one at a time, so that the menu never sticks. `canvas.shoot` takes one. */
-async function develop() { const mine = ++round; for (const c of open().querySelectorAll('canvas')) if (c.shoot) { await frame(); if (mine !== round || menu.hidden || !game.covered) return; const { shoot } = c; c.shoot = null; await shoot(c) } }
+async function develop() { const mine = ++round; for (const c of open().querySelectorAll('canvas')) if (c.shoot) { await frame(); if (mine !== round || menu.hidden) return; const { shoot } = c; c.shoot = null; await shoot(c) } }
 
 // Settings.
 const RANGE = { dist: 'm', high: 'm', wide: '°' }, OWN = { id: '', name: 'As the course has it' }

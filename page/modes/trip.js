@@ -81,7 +81,8 @@ export default {
   card() { const h = hints(island.island); return { name: islandName(island.island), about: `${h.loot}. Watch out for ${h.pests}. ${h.gear}`, go: 'Set off' } },
   dress: () => dress(game.course), brought() { piece = null; draw() },
   ready() { stash.load() },
-  open() { if (!home) { home = game.last; offer() } draw() },
+  /** An island is explored behind the menu. */
+  open() { if (!home) { home = game.last; offer() } island = made(offers[0]); game.enter(island, name(offers[0]), dress(island)); game.menu(); draw() },
   shut() { game.travel(game.list.some(l => l.id === home) ? home : game.list[0].id); home = piece = null },
   start() {
     if (ended) return game.leave()
