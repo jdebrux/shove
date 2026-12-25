@@ -22,7 +22,7 @@ const EDGES = () => new T.ShaderMaterial({ ...FLAT, side: T.DoubleSide, depthTes
   fragmentShader: 'uniform vec3 size, ink; uniform float kind; in vec3 p; out vec4 c; void main(){ vec3 d = size*.5 - abs(p); float a = max(min(d.x, d.y), min(max(d.x, d.y), d.z)), w = length(vec2(dFdx(p.x) + dFdx(p.y) + dFdx(p.z), dFdy(p.x) + dFdy(p.y) + dFdy(p.z))); float e = 1. - smoothstep(w*1.6, w*2.6, a); if (kind > .5) e *= step(.45, fract((p.x + p.y + p.z)*.9)); c = vec4(ink, max(e, .13*(1. - kind))); }' })
 const WAY = new T.ShaderMaterial({ ...FLAT, side: T.DoubleSide, depthTest: false, uniforms: { t: { value: 0 } },
   vertexShader: 'out vec2 u; void main(){ u = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); }',
-  fragmentShader: 'uniform float t; in vec2 u; out vec4 c; void main(){ float s = fract((u.x + abs(u.y - .5)*1.2)/2.2 - t), w = fwidth(s); float a = smoothstep(.5 - w, .5 + w, s); float rim = step(.42, abs(u.y - .5)); c = vec4(mix(mix(vec3(.36, .15, .88), vec3(1.), a), vec3(.14, .1, .23), rim), .92); }' })
+  fragmentShader: 'uniform float t; in vec2 u; out vec4 c; void main(){ float s = fract((u.x + abs(u.y - .5)*1.2)/2.2 - t), w = fwidth(s); float a = smoothstep(.5 - w, .5 + w, s); float rim = step(.42, abs(u.y - .5)); c = vec4(mix(mix(vec3(.137, .314, .847), vec3(1.), a), vec3(.086, .188, .498), rim), .92); }' })
 
 export class Stage {
   constructor(game) {

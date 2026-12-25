@@ -1,12 +1,12 @@
 // Racing friends, in several real windows at once.
 import assert from 'node:assert/strict'
-import { PHONE, go, open, ready } from '../browser.mjs'
+import { PHONE, SIZES, at, flaws, go, open, ready } from '../browser.mjs'
 import { host, slow, until, wait } from '../online.mjs'
 
 const SMALL = { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 }
 const panel = page => page.waitForSelector('#online-room:not([hidden])', { timeout: 8000 })
 const code = async page => (await page.textContent('#online-shown')).replace(' ', '')
-const people = page => page.$$eval('#online-people li', all => all.map(l => l.textContent))
+const people = page => page.$$eval('#online-people li:not(.rival)', all => all.map(l => [...l.querySelectorAll('b, small')].map(e => e.textContent).join(', ')))
 const racing = page => page.waitForFunction(() => shove.playing && shove.race.known !== undefined && !shove.race.catching, null, { timeout: 10000 })
 /** Plays as a rival would, but by way of the controls, so that everything a key press goes through is used. */
 const pilot = page => page.evaluate(() => {
@@ -18,7 +18,7 @@ const state = page => page.evaluate(() => { const { race, me } = shove; race.tru
 /** Makes a room in one window and joins it from the others, by its link. */
 async function meet(url, count, options = SMALL) {
   const all = [await open(options, '', url)], [{ page }] = all
-  await page.click('[data-mode=online]'); await page.click('#play'); await panel(page); const room = await code(page)
+  await page.click('[data-mode=online]'); await page.click('#online-make'); await panel(page); const room = await code(page)
   for (let i = 1; i < count; i++) all.push(await open(options, '#room=' + room, url))
   await Promise.all(all.map(w => panel(w.page))); await until('everyone to be seen', async () => (await Promise.all(all.map(w => people(w.page)))).every(p => p.length === count))
   return { all, pages: all.map(w => w.page), room }
@@ -36,12 +36,14 @@ export default {
     const server = await host()
     try {
       const { all, pages: [a, b] } = await meet(server.url, 2)
-      assert.deepEqual(await people(a), ['gull (you), chooses the course', 'crab']); assert.deepEqual(await people(b), ['gull, chooses the course', 'crab (you)'])
-      assert.ok(await b.isDisabled('#play'), 'only the first person in can start'); assert.match(await a.textContent('#online-news'), /The crab joined/)
-      assert.equal(await b.textContent('#online-news'), 'You are in with the gull. The gull starts the race.'); assert.equal(await b.$eval('#play', e => getComputedStyle(e).opacity), '1', 'words on a button that waits can be read')
+      assert.deepEqual(await people(a), ['Gull (you), Picks the course', 'Crab']); assert.deepEqual(await people(b), ['Gull, Picks the course', 'Crab (you)'])
+      assert.equal(await a.locator('#online-people .rival').count(), 4, 'rivals fill the empty places'); assert.ok(await b.isDisabled('#online-go'), 'only the first person in can start'); assert.ok(await b.isHidden('#online-change'), 'or pick the course'); assert.match(await a.textContent('#online-news'), /The crab joined/)
+      assert.equal(await b.textContent('#online-news'), 'You are in with the gull. The gull starts the race.'); assert.equal(await b.$eval('#online-go', e => getComputedStyle(e).opacity), '1', 'words on a button that waits can be read')
       await b.click('#online-bring button >> nth=1'); await all[0].snap('online-room'); await all[1].snap('online-guest')
-      await a.click('#play'); await Promise.all([a, b].map(p => racing(p).then(() => pilot(p)))); await go(a)
-      assert.equal(await a.evaluate(() => shove.race.racers[1].gear[0]), 2, 'people race with what they picked'); assert.ok(await a.isHidden('#pause'))
+      await a.click('#online-go'); await Promise.all([a, b].map(p => racing(p).then(() => pilot(p)))); await go(a)
+      assert.equal(await a.evaluate(() => shove.race.racers[1].gear[0]), 2, 'people race with what they picked')
+      // Nobody can stop a race that others are in.
+      const tick = await a.evaluate(() => shove.race.tick); await a.click('#pause'); assert.equal(await a.textContent('#paused-title'), 'Still racing'); assert.ok(await a.isHidden('#afresh')); await a.waitForFunction(t => shove.race.tick > t + 10, tick); await a.click('#carry')
       await a.waitForFunction(() => shove.race.racers[0].along > 30, null, { timeout: 45000 }); await all[0].snap('online-race-gull'); await all[1].snap('online-race-crab')
       assert.ok(await b.isVisible('#progress')); assert.equal(await b.evaluate(() => [...document.querySelectorAll('#progress svg:not(.flag)')].findIndex(m => m.classList.contains('me'))), 1, 'the line marks this player')
       const ends = await same([a, b]); assert.deepEqual(ends.map(e => e.me), [0, 1]); await wait(300); await all[0].snap('online-end'); console.log('  ', await b.textContent('#place'), '·', await b.textContent('#sum'))
@@ -57,7 +59,7 @@ export default {
     try {
       Object.assign(road, { delay: 45, jitter: 30 })
       const { all, pages: [a, b] } = await meet(road.url, 2)
-      await a.click('#play'); await Promise.all([a, b].map(racing)); await go(a)
+      await a.click('#online-go'); await Promise.all([a, b].map(racing)); await go(a)
       // From the key going down to the racer moving, counted in ticks of the race on show.
       const late = await a.evaluate(() => new Promise(done => { const { race } = shove, { step } = race; let from = 0, z = 0; race.step = () => { step(); if (!from) return; if (race.racers[0].z < z - 0.004) { race.step = step; done(race.tick - from) } }; setTimeout(() => { z = race.racers[0].z; from = race.tick; dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' })) }, 300) }))
       await a.evaluate(() => dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }))); assert.ok(late <= 2, `a key press showed after ${late} ticks`)
@@ -71,7 +73,7 @@ export default {
     const road = await slow()
     try {
       const { all, pages: [a, b, c] } = await meet(road.url, 3)
-      await a.click('#play'); await Promise.all([a, b, c].map(racing)); await go(b); await wait(700)
+      await a.click('#online-go'); await Promise.all([a, b, c].map(racing)); await go(b); await wait(700)
       const was = await state(b), first = await b.evaluate(() => sessionStorage.shoveSeat); assert.ok(first, 'the seat is remembered')
       await b.reload(); await ready(b); await racing(b); const now = await state(b)
       assert.equal(now.me, was.me); assert.ok(now.known > was.known, 'it caught up'); await until('the crab to be welcomed back', async () => /The crab is back/.test(await a.textContent('#online-news')))
@@ -80,21 +82,21 @@ export default {
       road.blocked = true; road.cut(); await b.waitForFunction(() => shove.race.signal === 'lost', null, { timeout: 5000 }); assert.equal(await b.textContent('#online-signal'), 'Reconnecting'); await all[1].snap('online-lost'); await wait(1200); road.blocked = false
       await Promise.all([a, b, c].map(p => p.waitForFunction(() => shove.race.signal === 'good', null, { timeout: 15000 }))); assert.equal((await state(b)).me, 1)
       // The leader goes back to the room, then leaves it altogether.
-      await a.click('#menu'); await panel(a); assert.equal(await a.textContent('#play'), 'Join in'); await a.click('#online-room button:has-text("Leave")'); await a.waitForSelector('#online-door:not([hidden])'); assert.equal(await a.evaluate(() => sessionStorage.shoveSeat), undefined)
-      await until('the crab to lead', async () => /The gull left\. You choose the course now\./.test(await b.textContent('#online-news'))); assert.match(await c.textContent('#online-news'), /The crab chooses the course now/)
+      await a.click('#pause'); assert.equal(await a.textContent('#leave'), 'Back to the room'); await a.click('#leave'); await panel(a); assert.equal(await a.textContent('#online-go'), 'Join in'); await a.click('#online-leave'); await a.waitForSelector('#online-door:not([hidden])'); assert.equal(await a.evaluate(() => sessionStorage.shoveSeat), undefined)
+      await until('the crab to lead', async () => /The gull left\. You pick the course now\./.test(await b.textContent('#online-news'))); assert.match(await c.textContent('#online-news'), /The crab picks the course now/)
       await same([b, c]); assert.ok(await b.isVisible('#again')); assert.ok(await c.isHidden('#again'))
-      await b.click('#change'); await b.click('#online-tracks button[value=toys]'); await c.click('#change'); await c.waitForFunction(() => shove.pick.course === 'toys'); await b.click('#play'); await racing(c); assert.equal(await c.evaluate(() => shove.course.level.name), 'Toy Factory')
+      await b.click('#change'); await b.click('#online-change'); await at(b, 'courses'); await b.click('[data-course=toys]'); await at(b, 'friends'); await c.click('#change'); await c.waitForFunction(() => shove.pick.course === 'toys'); assert.match(await c.textContent('#online-track'), /^Toy Factory/); await b.click('#online-go'); await racing(c); assert.equal(await c.evaluate(() => shove.course.level.name), 'Toy Factory')
       assert.ok(await c.evaluate(() => shove.race.poppers.length === shove.view.poppers.length && shove.race.poppers.every(p => p.now >= 0 && p.was >= 0)), 'poppers are drawn from the race'); await wait(600); await all[2].snap('online-toys')
       // A broken connection is reported by the browser itself, and nothing else may be.
       for (const w of all) assert.deepEqual(w.wrong.filter(m => !/WebSocket/.test(m)), [])
     } finally { await road.stop() }
   },
-  /** Wrong codes, no server at all, and a panel that fits every screen. */
+  /** Wrong codes, no server at all, and a room that fits every screen. */
   async doors() {
     const { page, wrong, snap } = await open(SMALL), said = text => page.waitForFunction(t => document.getElementById('online-news').textContent.includes(t), text, { timeout: 9000 })
     // This page comes from a plain file server, like a preview would.
-    await page.click('[data-mode=online]'); await page.click('#play'); await said('no race server here'); await snap('online-nowhere'); assert.ok(await page.isEnabled('#play')); assert.ok(await page.$eval('#online-code', e => e.offsetHeight) >= 44, 'the styles are served')
-    await page.click('[data-mode=race]'); await page.click('#play'); await go(page); await page.keyboard.press('Escape'); assert.deepEqual(wrong.filter(m => !/WebSocket/.test(m)), [])
+    await page.click('[data-mode=online]'); await page.click('#online-make'); await said('no race server here'); await snap('online-nowhere'); assert.ok(await page.isEnabled('#online-make')); assert.ok(await page.$eval('#online-code', e => e.offsetHeight) >= 44, 'the styles are served')
+    await page.click('.back >> visible=true'); await page.click('[data-mode=race]'); await page.click('[data-course=pier]'); await page.click('#play'); await go(page); await page.keyboard.press('Escape'); assert.deepEqual(wrong.filter(m => !/WebSocket/.test(m)), [])
     const server = await host()
     try {
       const { page, wrong, snap } = await open(SMALL, '#room=ABCDEFGH', server.url), said = text => page.waitForFunction(t => document.getElementById('online-news').textContent.includes(t), text, { timeout: 9000 })
@@ -103,12 +105,13 @@ export default {
       const place = await page.evaluate(() => shove.pick.place); await page.fill('#online-code', ''); await page.type('#online-code', 'ttttTTTT'); assert.equal(await page.evaluate(() => shove.pick.place), place); await page.keyboard.press('Enter'); await said('No room has that code'); await snap('online-wrong')
       // A slow computer may draw its first frame long after the room has let a guest in, and the guest still has to wait.
       const { pages: [, guest] } = await meet(server.url, 2); await guest.addInitScript(() => { const real = requestAnimationFrame.bind(globalThis), from = performance.now(); globalThis.requestAnimationFrame = f => setTimeout(() => real(f), Math.max(0, 1500 - (performance.now() - from))) })
-      await guest.reload(); await ready(guest); await wait(100); assert.equal(await guest.textContent('#play'), 'Waiting'); assert.ok(await guest.isDisabled('#play'), 'a guest cannot start, however late the first frame is')
+      await guest.reload(); await ready(guest); await wait(100); assert.equal(await guest.textContent('#online-go'), 'Waiting for the gull'); assert.ok(await guest.isDisabled('#online-go'), 'a guest cannot start, however late the first frame is')
       await page.evaluate(() => { location.hash = '#room=<b>nonsense</b>' }); await wait(100); assert.deepEqual(wrong, [])
-      await Promise.all([[360, 640], [390, 844], [667, 375], [844, 390], [820, 1180]].map(async ([width, height]) => {
-        const { page, snap } = await open({ ...PHONE, viewport: { width, height } }, '', server.url), small = () => page.$$eval('#panel-online button, #panel-online input, #play', all => all.filter(b => b.checkVisibility()).filter(b => { b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.height < 44 || b.scrollWidth > b.clientWidth + 1 || r.left < 0 || r.right > innerWidth || top !== b && !b.contains(top) }).map(b => b.textContent || b.id))
-        await page.tap('[data-mode=online]'); assert.deepEqual(await small(), [], `the way in at ${width}x${height}`); await page.tap('#play'); await panel(page); assert.deepEqual(await small(), [], `the room at ${width}x${height}`); await page.$eval('#intro', e => { e.scrollTop = 0 }); await snap(`online-${width}x${height}`)
-        if (width === 390) { await page.tap('#play'); await racing(page); await go(page); await wait(400); await snap('online-phone') }
+      await Promise.all(SIZES.map(async ([width, height]) => {
+        const { page, snap } = await open({ ...PHONE, viewport: { width, height } }, '', server.url), size = `${width}x${height}`
+        await page.tap('[data-mode=online]'); assert.deepEqual(await flaws(page), [], `the way in at ${size}`); await page.tap('#online-make'); await panel(page); assert.deepEqual(await flaws(page), [], `the room at ${size}`); assert.ok(await page.evaluate(() => [...document.querySelectorAll('#online-room img')].every(i => i.naturalWidth)), 'the race server knows what a picture is'); await page.$eval('#menu', e => { e.scrollTop = 0 }); await snap(`online-${size}`)
+        await page.tap('#online-change'); await at(page, 'courses'); assert.deepEqual(await flaws(page), [], `picking a course at ${size}`); await page.tap('.back >> visible=true'); await at(page, 'friends')
+        if (width === 390) { await page.tap('#online-go'); await racing(page); await go(page); await wait(400); await snap('online-phone'); assert.deepEqual(await flaws(page), [], 'a race on a phone') }
       }))
     } finally { await server.stop() }
   },

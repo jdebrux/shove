@@ -4,7 +4,7 @@ const PRESS = { Space: 'jump', KeyE: 'shove', KeyJ: 'shove', ShiftLeft: 'shove',
 const dead = v => Math.abs(v) < 0.18 ? 0 : v
 
 export class Controls {
-  /** `on.key(code)` hears every other key. `playing()` says whether to take over the keyboard. */
+  /** `key(code)` hears every other key. `playing()` says whether to take over the keyboard. */
   constructor(canvas, { stick, buttons, playing, key, look }) {
     Object.assign(this, { held: new Set(), press: {}, stick: { x: 0, y: 0, id: null }, drag: null, pad: [], look })
     const $ = this

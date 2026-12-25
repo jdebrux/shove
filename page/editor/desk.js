@@ -1,7 +1,7 @@
 // The editor on the page: its buttons, its panels, and what each one does.
 import { PLACES } from '../world.js'
 import { SCHEMES } from '../looks.js'
-import { draw, el, fill, sheet } from './bits.js'
+import { draw, el, fill, sheet } from '../bits.js'
 import { floorAt } from './ground.js'
 import { Hands } from './hands.js'
 import { Pad } from './pad.js'
@@ -26,9 +26,9 @@ const LESSONS = [
 
 /** Draws a step's pin on its picture, looking as it does on the course. A dot with arrows is a place to go through. */
 function marked(canvas, text) {
-  const c = canvas.getContext('2d'), r = 21, m = canvas.width / 2; c.lineWidth = 5; c.strokeStyle = '#231a3b'
-  if (!text) { c.lineWidth = 9; c.strokeStyle = '#5b27e0'; c.beginPath(); c.moveTo(18, 96); c.quadraticCurveTo(24, 58, m, m); c.quadraticCurveTo(88, 52, 94, 20); c.moveTo(80, 32); c.lineTo(94, 18); c.lineTo(104, 36); c.stroke(); c.lineWidth = 7 }
-  c.beginPath(); c.arc(m, m, text ? r : 13, 0, 7); c.fillStyle = text ? '#ffc93c' : '#fff'; c.fill(); c.stroke(); if (text) { c.fillStyle = '#231a3b'; c.font = '26px "Lilita One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, m, m + 1) }
+  const c = canvas.getContext('2d'), r = 21, m = canvas.width / 2; c.lineWidth = 5; c.strokeStyle = '#16307f'
+  if (!text) { c.lineWidth = 9; c.strokeStyle = '#2350d8'; c.beginPath(); c.moveTo(18, 96); c.quadraticCurveTo(24, 58, m, m); c.quadraticCurveTo(88, 52, 94, 20); c.moveTo(80, 32); c.lineTo(94, 18); c.lineTo(104, 36); c.stroke(); c.lineWidth = 7 }
+  c.beginPath(); c.arc(m, m, text ? r : 13, 0, 7); c.fillStyle = text ? '#ffd65a' : '#fff'; c.fill(); c.stroke(); if (text) { c.fillStyle = '#16307f'; c.font = '22px Chango, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, m, m + 1) }
 }
 
 export class Desk {
@@ -244,7 +244,7 @@ export class Desk {
   outline() {
     const { stage } = this, level = this.preview ?? this.level, ids = this.ghost?.ids ?? this.picked, list = []
     for (const id of ids) { const r = row(level, id); if (!r || r.key === 'steps' && !this.ghost) continue; const box = stage.box(level, id); list.push({ box }); if (r.reach && ids.length === 1) list.push({ box: { ...box, ...r.reach(part(level, id)) }, dashed: true, ink: '#ffffff' }) }
-    if (!ids.length && this.keyed) { const { x, z } = this.cursor, y = floorAt(level, x, z)?.y ?? stage.level; list.push({ box: { x0: x - 0.5, x1: x + 0.5, z0: z - 0.5, z1: z + 0.5, y0: y, y1: y + 0.1 }, ink: '#5b27e0' }) }
+    if (!ids.length && this.keyed) { const { x, z } = this.cursor, y = floorAt(level, x, z)?.y ?? stage.level; list.push({ box: { x0: x - 0.5, x1: x + 0.5, z0: z - 0.5, z1: z + 0.5, y0: y, y1: y + 0.1 }, ink: '#2350d8' }) }
     stage.outline(list)
   }
   frame(dt) { this.pad.frame(dt); if (this.on_now) { this.stage.frame(dt); this.stick() } return true }

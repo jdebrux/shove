@@ -1,20 +1,19 @@
-#panel-trip h2{font:600 16px/1.3 Rubik,sans-serif;margin:12px 0 6px}#panel-trip p{margin:8px 0;font-size:15px}
-#offers{display:grid;gap:8px}
-.offer{display:grid;gap:3px;text-align:left;padding:10px 14px;font:400 15px/1.35 Rubik,sans-serif;color:var(--ink);background:var(--cream);white-space:normal}.offer:hover{background:#f1e2c8}
-.offer b{font:400 20px/1.1 "Lilita One",Rubik,sans-serif}.offer .hard{font-weight:600}.offer span:not(.hard){display:none}
-.offer[aria-pressed=true]{background:var(--violet);color:var(--cream)}.offer[aria-pressed=true] span:not(.hard){display:block}
-#trip-news{background:#b3201a;color:var(--cream);border-radius:12px;padding:10px 14px}
-#stash{position:static;width:auto;border-width:2px;margin:12px 0 18px}#stash p,#stash ul{margin:0;padding:0 14px 12px}
-#stash li{display:grid;grid-template-columns:28px 1fr;gap:2px 10px;list-style:none;padding:10px 0;border-top:2px solid #241a3a22}#stash li svg{width:28px;height:28px}
-#stash li b,#stash li span{display:block}#stash .kind{font-weight:600}#stash .pips{display:inline;letter-spacing:1px}#stash li button{grid-column:2;justify-self:start;min-height:44px;padding:0 14px}#stash li button[aria-pressed=true]{background:var(--violet);color:var(--cream)}
-#trip-hud{position:fixed;left:var(--edge);top:max(14px,env(safe-area-inset-top));display:grid;gap:8px;width:176px;padding:10px 14px;border-radius:14px;background:var(--ink);color:var(--cream);pointer-events:none;font-weight:600;font-size:15px;line-height:1.2}
-#trip-hud .tide b{display:block;font-variant-numeric:tabular-nums}#trip-hud .track{display:block;position:relative;height:10px;margin-top:6px;border-radius:5px;background:#5a4d78}#trip-hud .fill{position:absolute;inset:0;border-radius:5px;background:#4cc3f5;transform-origin:left}#trip-hud .mark{position:absolute;top:-3px;width:3px;height:16px;background:var(--cream)}
-#trip-hud .tide[data-now=soon] b{color:var(--yellow)}#trip-hud .tide[data-now=rising]{margin:-6px -8px 0;padding:6px 8px;border-radius:8px;background:#b3201a}
-#trip-hud .carry{display:flex;flex-wrap:wrap;gap:6px;align-items:center}#trip-hud .slot-loot{display:grid;place-items:center;width:44px;height:44px;border:2px dashed #a99cc4;border-radius:10px}#trip-hud .slot-loot:not([data-has=""]){border:2px solid var(--yellow);background:var(--yellow);color:var(--ink)}#trip-hud .slot-loot svg{width:24px;height:24px}#trip-hud .slot-loot .pips{font-size:9px;line-height:1}
-#trip-hud .shells{flex-basis:100%;color:var(--yellow)}
-#trip-hud .home{display:flex;gap:8px;align-items:center}#trip-hud .home svg{width:24px;height:24px;color:var(--yellow);flex:none}
+#trip-news{background:var(--bad);color:#fff;border-radius:22px;padding:12px 18px;font-weight:700}
+.notes{display:flex;flex-wrap:wrap;gap:4px 24px;justify-content:space-between;font-weight:700}
+#stash{container-type:inline-size}#stash.empty{display:none}#stash ul{margin:0;padding:0}#stash[open]{padding-bottom:6px}
+#stash li{display:grid;grid-template-columns:30px 1fr auto;gap:4px 12px;align-items:center;list-style:none;margin-top:10px;padding:14px 16px;border-radius:22px;background:var(--soft)}#stash li svg{width:30px;height:30px;color:var(--ink)}
+#stash li b,#stash li span{display:block}#stash li b{color:var(--ink)}#stash .kind{font-weight:700}#stash .pips{display:inline;letter-spacing:1px}#stash li button{background:var(--paper)}#stash li button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+@container(max-width:460px){#stash li button{grid-column:2;justify-self:start}}
+/* A phone held upright has room for one island across, with its words beside it. */
+@media(max-width:599px){#offers{grid-template-columns:1fr}#offers .card{display:grid;grid-template-columns:42% 1fr;grid-template-rows:auto auto 1fr;padding:0 0 14px;column-gap:0}#offers canvas{grid-row:1/4;height:100%;min-height:158px;margin-bottom:-14px;height:calc(100% + 14px)}#offers .card b{font-size:18px;margin-top:14px}}
+#trip-hud{position:fixed;left:var(--edge);top:var(--top);display:grid;gap:10px;width:186px;padding:14px 18px;border-radius:26px;background:var(--deep);color:var(--paper);pointer-events:none;font-weight:700;font-size:16px;line-height:1.2}
+#trip-hud .tide b{display:block;font-variant-numeric:tabular-nums}#trip-hud .track{display:block;position:relative;height:10px;margin-top:7px;border-radius:5px;background:#4a62ab;overflow:hidden}#trip-hud .fill{position:absolute;inset:0;background:var(--soft);transform-origin:left}#trip-hud .mark{position:absolute;top:0;width:3px;height:10px;background:var(--pop)}
+#trip-hud .tide[data-now=soon] b{color:var(--pop)}#trip-hud .tide[data-now=rising]{margin:-7px -10px 0;padding:7px 10px 9px;border-radius:16px;background:var(--bad)}
+#trip-hud .carry{display:flex;flex-wrap:wrap;gap:6px;align-items:center}#trip-hud .slot-loot{display:grid;place-items:center;width:46px;height:46px;border:2px dashed #9fb2e6;border-radius:14px}#trip-hud .slot-loot:not([data-has=""]){border:0;background:var(--pop);color:var(--deep)}#trip-hud .slot-loot svg{width:24px;height:24px}#trip-hud .slot-loot .pips{font-size:9px;line-height:1}
+#trip-hud .shells{flex-basis:100%;color:var(--pop)}
+#trip-hud .home{display:flex;gap:8px;align-items:center}#trip-hud .home svg{width:24px;height:24px;color:var(--pop);flex:none}
 body.trip #hud,body.trip #g-right{display:none}
-@media(max-height:560px){#trip-hud{gap:5px;padding:8px 12px}#trip-hud .slot-loot{width:36px;height:36px}#trip-hud .slot-loot svg{width:18px;height:18px}}
-@media(max-width:640px) and (min-height:561px){body.trip #news{top:calc(max(14px,env(safe-area-inset-top)) + 178px);width:max-content;max-width:calc(100vw - 2*var(--edge))}}
-@media(max-height:560px) and (min-width:600px){#intro #trip-news:not([hidden]){display:block}}
-@media(max-height:560px) and (min-width:600px){body.trip #news{max-width:calc(100% - 470px)}}
+@media(max-height:560px){#trip-hud{gap:6px;padding:10px 14px}#trip-hud .slot-loot{width:36px;height:36px}#trip-hud .slot-loot svg{width:18px;height:18px}}
+@media(min-width:641px) and (min-height:561px){body.trip #news{max-width:calc(100% - 440px)}}
+@media(max-width:640px) and (min-height:561px){body.trip #news{top:calc(var(--top) + 196px)}}
+@media(max-height:560px) and (min-width:600px){body.trip #news{max-width:calc(100% - 480px)}}

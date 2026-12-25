@@ -1,22 +1,22 @@
 // Island trips, from landing to the stash.
 import assert from 'node:assert/strict'
-import { PHONE, open } from '../browser.mjs'
+import { PHONE, SIZES, at, blanks, flaws, open, ready } from '../browser.mjs'
 
 /** Sets off with a plank for the island in the address. A guide MAY play. */
-const go = (page, guide = null) => page.evaluate(guide => { document.querySelector('[data-bring="1"]').click(); document.getElementById('play').click(); shove.race.guide = guide }, guide)
+const go = (page, guide = null) => page.evaluate(guide => { document.querySelector('#bring [data-gear="1"]').click(); document.getElementById('play').click(); shove.race.guide = guide }, guide)
 /** Plays on at full speed, as the page would, until the clock or a cue. Returns the cues that were heard. */
 const run = (page, ticks, until = -1) => page.evaluate(([ticks, until]) => {
   const t = shove.race, heard = []
   while (t.tick < ticks && !t.over) { t.step(); for (const e of t.events) { shove.mode.hear(e); if (e.cue >= 40) heard.push(e.cue) } shove.mode.tick(); if (heard.at(-1) === until) break }
   return { heard, secs: t.secs, haul: t.haul.map(l => l.i), over: t.over, news: document.getElementById('news').textContent }
 }, [ticks, until])
-const saved = page => page.evaluate(() => JSON.parse(localStorage.shoveStash ?? 'null')), text = (page, at) => page.textContent(at)
+const saved = page => page.evaluate(() => JSON.parse(localStorage.shoveStash ?? 'null')), text = (page, where) => page.textContent(where)
 
 export default {
   /** The whole loop by keyboard: land, pick something up, get in the boat, and still have it after a reload. */
   async trip() {
     const { page, wrong, snap } = await open(undefined, '#trip=3.1')
-    assert.match(await text(page, '#stash summary'), /0 pieces, 0 shells/); assert.equal(await page.locator('#offers button').count(), 3)
+    await at(page, 'ready'); assert.ok(await page.isHidden('#stash'), 'an empty stash is not offered'); await page.click('.back >> visible=true'); await at(page, 'isles'); assert.match(await text(page, '#trip-owned'), /0 pieces, 0 shells/); assert.equal(await page.locator('#offers button').count(), 3); assert.deepEqual(await blanks(page), [], 'every island has a picture'); await page.click('[data-offer="0"]'); await at(page, 'ready')
     await go(page); assert.match(await text(page, '#news'), /^Grab what you can carry/); await snap('trip-land')
     /** Walks to a spot by keyboard. The page presses the keys itself, because a slow answer from outside walks right off the jetty. */
     const steer = async (x, z, near = 1) => assert.ok(await page.evaluate(([x, z, near]) => new Promise(done => {
@@ -34,11 +34,11 @@ export default {
     await steer(0, 4, 0.8); await steer(0, 12, 0.8); await steer(boat.x, boat.z, 1.2); await page.waitForSelector('#end:not([hidden])', { timeout: 6000 }); await snap('trip-home')
     assert.equal(await text(page, '#place'), 'Home and dry!'); assert.match(await text(page, '#sum'), /^You brought home .+ \((ordinary|odd|strange|very strange)\)/)
     const stash = await saved(page); assert.equal(stash.loot.length, 1); assert.equal(stash.hauls, 1); assert.equal(stash.loot[0].seed, find.seed)
-    await page.click('#again'); await page.waitForFunction(() => !document.getElementById('intro').hidden); assert.match(await text(page, '#stash summary'), /1 piece/)
-    await page.reload(); await page.waitForFunction(() => !document.getElementById('play').disabled); await page.click('[data-mode="trip"]'); assert.deepEqual(await saved(page), stash)
-    await page.click('#stash summary'); assert.match(await text(page, '#stash li'), /Ordinary/); assert.match(await text(page, '#stash .fair'), /wake up at the fair/); assert.match(await text(page, '#trip-open'), /1 more trip to open/)
+    await page.click('#again'); await at(page, 'isles'); assert.match(await text(page, '#trip-owned'), /1 piece/); assert.match(await text(page, '#trip-open'), /1 more trip to open/)
+    await page.reload(); await ready(page); await page.click('[data-mode="trip"]'); assert.deepEqual(await saved(page), stash); await page.click('[data-offer="0"]')
+    await page.click('#stash summary'); assert.match(await text(page, '#stash li'), /Ordinary/); assert.match(await text(page, '#stash p'), /wake up at the fair/)
     // It can be brought along and shown, and it is still in the stash.
-    await page.click('#stash li button'); await page.click('#play'); assert.equal(await page.evaluate(() => shove.race.racers[0].own.id), 1); assert.deepEqual(await saved(page), stash); assert.deepEqual(wrong, [])
+    await page.click('#stash li button'); assert.equal(await page.locator('#bring [aria-pressed=true]').count(), 0, 'it takes the place of a plain one'); await page.click('#play'); assert.equal(await page.evaluate(() => shove.race.racers[0].own.id), 1); assert.deepEqual(await saved(page), stash); assert.deepEqual(wrong, [])
   },
   /** Robbed by a pest, won back, and banked. A guide plays, because pests do not wait for a check. */
   async robbed() {
@@ -56,7 +56,7 @@ export default {
   /** The last tide takes the haul, and never the stash or the gear. */
   async tide() {
     const { page, wrong, snap } = await open(undefined, '#trip=3.1')
-    const own = { version: 1, coins: 7, next: 2, hauls: 1, loot: [{ id: 1, gear: 'Grapple', quirk: 'Stretchy', seed: 5 }] }; await page.evaluate(own => { localStorage.shoveStash = JSON.stringify(own) }, own); await page.reload(); await page.waitForFunction(() => !document.getElementById('play').disabled)
+    const own = { version: 1, coins: 7, next: 2, hauls: 1, loot: [{ id: 1, gear: 'Grapple', quirk: 'Stretchy', seed: 5 }] }; await page.evaluate(own => { localStorage.shoveStash = JSON.stringify(own) }, own); await page.reload(); await ready(page)
     await page.click('#stash summary'); await page.click('#stash li button'); await page.evaluate(() => { document.getElementById('play').click(); shove.race.guide = 10 }); await run(page, 9e3, 41); await page.evaluate(() => { shove.race.guide = null; shove.race.wish(0, 0, 0, {}) })
     const { heard, over } = await run(page, 2e4); assert.equal(heard.filter(c => c === 46).length, 3, 'three warnings'); assert.equal(heard.filter(c => c === 47).length, 3, 'three tides'); assert.equal(over, 2)
     await page.waitForSelector('#end:not([hidden])'); await snap('trip-tide'); assert.equal(await text(page, '#place'), 'The tide got you'); assert.match(await text(page, '#sum'), /^The sea took .+\. Your grapple is safe\.$/); assert.deepEqual(await saved(page), own); assert.deepEqual(wrong, [])
@@ -69,11 +69,11 @@ export default {
   },
   /** A stash that cannot be read is kept, and whatever is whole in it is saved. */
   async 'broken-stash'() {
-    const { page, wrong, snap } = await open(), again = async v => { await page.evaluate(v => { localStorage.shoveStash = v }, v); await page.reload(); await page.waitForFunction(() => !document.getElementById('play').disabled); await page.click('[data-mode="trip"]') }
+    const { page, wrong, snap } = await open(), again = async v => { await page.evaluate(v => { localStorage.shoveStash = v }, v); await page.reload(); await ready(page); await page.click('[data-mode="trip"]') }
     const bad = '{"version":1,"coins":12,"next":4,"hauls":2,"loot":[{"id":1,"gear":"Plank","quirk":"Slick","seed":9},{"id":2,"gear":"Gra'; await again(bad)
     assert.match(await text(page, '#trip-news'), /\S/); assert.ok(await page.isVisible('#trip-news')); await snap('trip-broken'); assert.equal(await page.evaluate(() => localStorage['shoveStash.broken']), bad); assert.equal((await saved(page)).loot.length, 1); assert.equal((await saved(page)).coins, 12)
     // A second one MUST NOT take the place of the first.
-    await again('[[['); assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('shoveStash.')).map(k => localStorage[k]).sort()), ['[[[', bad].sort()); await page.click('#play'); assert.equal(await page.evaluate(() => shove.race.over), 0); assert.deepEqual(wrong, [])
+    await again('[[['); assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('shoveStash.')).map(k => localStorage[k]).sort()), ['[[[', bad].sort()); await page.click('[data-offer="0"]'); await page.click('#play'); assert.equal(await page.evaluate(() => shove.race.over), 0); assert.deepEqual(wrong, [])
   },
   /** What is drawn MUST be what is solid, at every height of the tide, and an island MUST be quick to build. */
   async isles() {
@@ -109,19 +109,14 @@ export default {
     for (const f of found) { console.log(`   ${f.where}: ${f.spots} spots of ground and ${f.gaps} of sea checked, ready in ${f.took.toFixed(0)} ms`); f.bad.slice(0, 5).forEach(b => console.log('     ', b)) }
     assert.deepEqual(found.filter(f => f.bad.length || f.spots < 100 || f.gaps < 100).map(f => f.where), []); assert.ok(found.length > 6); const slow = found.map(f => f.took).sort((a, b) => a - b); assert.ok(slow[slow.length >> 1] < 500, 'an island is ready in half a second'); assert.deepEqual(wrong, [])
   },
-  /** Everything on the menu, in a trip and at the end MUST be whole, on top and big enough to press. */
+  /** Everything on the menu, in a trip and at the end MUST be whole, on top, big enough to press and easy to read. */
   async 'trip-layout'() {
-    await Promise.all([[360, 640], [390, 844], [667, 375], [844, 390], [820, 1180], [1280, 720]].map(async ([width, height]) => {
-      const { page } = await open({ ...PHONE, viewport: { width, height } }, '#trip=26.1'), at = `at ${width}x${height}`
-      const hidden = () => page.$$eval('button, summary, #news:not(:empty), #trip-hud', all => all.filter(b => b.checkVisibility()).filter(b => {
-        const s = b.closest('#intro'); if (s) b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); if (!r.width) return false
-        return b.scrollWidth > b.clientWidth + 1 || r.left < 0 || r.right > innerWidth + 1 || b.matches('button') && r.height < 43.5 || [[0.12, 0.5], [0.88, 0.5], [0.5, 0.12], [0.5, 0.88]].some(([x, y]) => { const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y); return !top || top !== b && !b.contains(top) && !(['news', 'trip-hud'].includes(b.id) && top.id === 'view') })
-      }).map(b => b.id || b.textContent))
-      const apart = () => page.evaluate(() => { const [a, b] = ['news', 'trip-hud'].map(id => document.getElementById(id).getBoundingClientRect()); return a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top })
-      await page.evaluate(() => { localStorage.shoveStash = JSON.stringify({ version: 1, coins: 212, next: 9, hauls: 5, loot: [['Plank', 'Long', 5], ['Grapple', 'Sticky', 88], ['Plank', 'Cursed', 123]].map(([gear, quirk, seed], i) => ({ id: i + 1, gear, quirk, seed })) }) }); await page.reload(); await page.waitForFunction(() => !document.getElementById('play').disabled)
-      await page.click('#stash summary'); assert.deepEqual(await hidden(), [], `menu ${at}`)
-      await go(page, 2); await run(page, 9e3, 43); await page.evaluate(() => shove.tell('Goats never move out of the way. Dodge round the end, or shove one off.', '', 9)); assert.deepEqual(await hidden(), [], `trip ${at}`); assert.ok(await apart(), `the words cover the tide ${at}`)
-      await run(page, 9e3); await page.waitForSelector('#end:not([hidden])'); assert.deepEqual(await hidden(), [], `end ${at}`); await page.close()
+    await Promise.all(SIZES.map(async ([width, height]) => {
+      const { page, snap } = await open({ ...PHONE, viewport: { width, height } }, '#trip=26.1'), size = `${width}x${height}`, fine = async state => assert.deepEqual(await flaws(page), [], `${state} at ${size}`)
+      await page.evaluate(() => { localStorage.shoveStash = JSON.stringify({ version: 1, coins: 212, next: 9, hauls: 5, loot: [['Plank', 'Long', 5], ['Grapple', 'Sticky', 88], ['Plank', 'Cursed', 123]].map(([gear, quirk, seed], i) => ({ id: i + 1, gear, quirk, seed })) }) }); await page.reload(); await ready(page)
+      await page.click('#stash summary'); await fine('the last screen'); await page.click('.back >> visible=true'); await blanks(page); await fine('the islands'); await snap(`isles-${size}`); await page.click('[data-offer="0"]')
+      await go(page, 2); await run(page, 9e3, 43); await page.evaluate(() => shove.tell('Goats never move out of the way. Dodge round the end, or shove one off.', '', 60)); await fine('a trip')
+      await run(page, 9e3); await page.waitForSelector('#end:not([hidden])'); await fine('the end'); await page.close()
     }))
   },
 }

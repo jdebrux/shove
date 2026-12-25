@@ -26,16 +26,16 @@ export async function loadRules(wasmUrl) {
 }
 
 class Race {
-  constructor(rules, level, size, out, { seed, people, total }) {
+  constructor(rules, level, size, out, { seed, people, total, gear }) {
     Object.assign(this, { rules, out, racers: [], rafts: [], spinners: [], rollers: [], poppers: [], loose: [], planks: [], gates: [], events: [] })
     this.handle = rules.race_open(level, size, seed, people, total)
     if (!this.handle) throw new Error('This level could not be loaded.')
-    this.read()
+    if (gear) this.equip(0, gear); else this.read()
   }
 
   /** `press` is { jump, shove, back, left, right }. */
   wish(who, x, z, press) { this.rules.race_wish(this.handle, who, x, z, (press.jump ? 1 : 0) | (press.shove ? 2 : 0) | (press.back ? 4 : 0) | (press.left ? 8 : 0) | (press.right ? 16 : 0)) }
-  /** Chooses what a person brings, before the start: 1 is a plank, 2 is a grapple. */
+  /** Chooses what a racer brings, before the start: 1 is a plank, 2 is a grapple. `gear` does it for the first one. */
   equip(who, gear) { this.rules.race_equip(this.handle, who, gear); this.read() }
   /** What each of someone's two slots would do now. */
   hint(who) {

@@ -5,7 +5,7 @@ import { alone, go, open, ready, url } from '../browser.mjs'
 export default {
   /** Gates, worked with the keyboard: open one, get through it, and hold it shut. Then a rival holds it. */
   async gates() {
-    const { page, wrong, snap, me } = await open(), text = id => page.textContent('#' + id)
+    const { page, wrong, snap, me } = await open(undefined, '#pier'), text = id => page.textContent('#' + id)
     /** Moves the player to a spot by driving there at full speed. */
     const walk = (x, z) => page.evaluate(([x, z]) => { const { race } = shove, me = race.racers[0]; for (let i = 0; i < 1500; i++) { const dx = x - me.x, dz = z - me.z, d = Math.hypot(dx, dz); if (d < 0.5) break; race.wish(0, dx / d * Math.min(1, d / 2), dz / d * Math.min(1, d / 2), {}); race.step() } race.wish(0, 0, 0, {}); for (let i = 0; i < 30; i++) race.step(); return Math.hypot(x - me.x, z - me.z) < 1 }, [x, z])
     /** Moves the player to a spot with the keyboard, pressing whichever key points nearest to it. */
@@ -33,7 +33,7 @@ export default {
   /** Each piece of gear, used with the keyboard at a moment when it has something to do. */
   async gear() {
     await Promise.all([['1', 'Plank', 'Lay it', 1], ['2', 'Grapple', 'Swing up', 2]].map(async ([gear, name, does, kind]) => {
-      const { page, wrong, snap } = await open(); await page.click(`[data-gear="${gear}"]`); await page.click('#play')
+      const { page, wrong, snap } = await open(undefined, '#pier'); await page.click(`#bring [data-gear="${gear}"]`); await page.click('#play')
       await page.waitForFunction(n => document.querySelector('#g-left b').textContent === n, name, { timeout: 4000 }); assert.equal(await page.textContent('#g-right b'), 'Empty')
       // Drives there at full speed and stops everyone. The spot MUST stay usable, so one that a hazard reaches, or that they skid past, will not do.
       const found = await page.evaluate(kind => {
@@ -60,7 +60,7 @@ export default {
   },
   /** Finds a race where the player is robbed early on, then plays that race. */
   async theft() {
-    const { page, wrong, snap } = await open()
+    const { page, wrong, snap } = await open(undefined, '#pier')
     const seed = await page.evaluate(() => { let best = [9e9, 0]; for (let seed = 1; seed <= 150; seed++) { const race = shove.course.start({ seed, people: 1, total: 6 }); race.equip(0, 1); race.auto(0, true); for (let i = 0; i < 900; i++) { race.step(); if (race.events.some(e => e.cue === 13 && e.who !== 0 && e.force === 0)) { if (i < best[0]) best = [i, seed]; break } } race.close() } return best[1] })
     assert.ok(seed); await page.evaluate(s => { globalThis.seed = s }, seed); await page.click('#play'); await page.evaluate(() => shove.race.auto(0, true))
     await page.waitForFunction(() => /^The \w+ has your plank/.test(document.getElementById('news').textContent), null, { timeout: 20000 }); await snap('theft')
@@ -71,7 +71,7 @@ export default {
     const { page, wrong } = await open()
     const bad = await page.evaluate(async () => {
       const T = await import('three'), out = [], list = await (await fetch('levels.json')).json(), frame = () => new Promise(d => requestAnimationFrame(() => requestAnimationFrame(d))); let seen = 0
-      for (const { id } of list) for (const place of [...document.querySelectorAll('[data-place]')].map(b => b.dataset.place)) {
+      for (const { id } of list) for (const place of [...document.querySelectorAll('[data-place]')].map(b => b.dataset.place).filter(Boolean)) {
         await shove.travel(id, { place }); await frame()
         shove.course.level.gates.forEach((g, i) => {
           const v = shove.view.gates[i], poses = shove.poses, lens = shove.chase.lens, show = up => { v.draw({ was: up, now: up, opener: -1, holder: -1, left: 0 }, shove.race, poses, null, lens, 0, 0); v.fence.updateMatrixWorld(true); return new T.Box3().setFromObject(v.fence) }

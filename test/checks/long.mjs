@@ -1,6 +1,6 @@
 // The long courses, raced from start to finish with a picture of every stretch.
 import assert from 'node:assert/strict'
-import { PHONE, go, open } from '../browser.mjs'
+import { PHONE, at, go, open } from '../browser.mjs'
 
 /** Rides along a course on autopilot. It skips most of each stretch, then plays up to each spot at full speed. */
 async function tour(course, spots, options) {
@@ -9,9 +9,9 @@ async function tour(course, spots, options) {
   const pick = await page.evaluate(() => ({ ...shove.pick })), name = (options ? 'phone-' : '') + course
   assert.equal(pick.course, course); assert.equal(pick.place, course, 'it opens in its own place')
   let was = -1
-  for (const [stretch, at] of spots) {
-    await page.evaluate(m => { const { race, chase } = shove, me = race.racers[0]; for (let i = 0; i < 18000 && me.along < m - 5 && !me.finish; i++) race.step(); chase.cut(me.face, me.y) }, at)
-    await page.waitForFunction(m => shove.race.racers[0].along > m || shove.race.racers[0].finish, at, { timeout: 30000 }); await snap(`${name}-${stretch}`)
+  for (const [stretch, mile] of spots) {
+    await page.evaluate(m => { const { race, chase } = shove, me = race.racers[0]; for (let i = 0; i < 18000 && me.along < m - 5 && !me.finish; i++) race.step(); chase.cut(me.face, me.y) }, mile)
+    await page.waitForFunction(m => shove.race.racers[0].along > m || shove.race.racers[0].finish, mile, { timeout: 30000 }); await snap(`${name}-${stretch}`)
     // What springs out of the floor MUST be drawn where the rules have it.
     if (/pistons|stamps/.test(stretch)) {
       const seen = await page.evaluate(async () => { const { view, race } = shove, tops = []; let worst = 0; for (let i = 0; i < 90; i++) { await new Promise(requestAnimationFrame); view.poppers.forEach((g, k) => { const up = (g.position.y - g.userData.y) / g.userData.high; tops.push(up); const { was, now } = race.poppers[k]; worst = Math.max(worst, Math.min(was, now) - up, up - Math.max(was, now)) }) } return { worst, low: Math.min(...tops), high: Math.max(...tops) } })
@@ -28,7 +28,7 @@ async function tour(course, spots, options) {
   await page.waitForSelector('#end:not([hidden])', { timeout: 60000 }); await page.waitForTimeout(300); await snap(name + '-end')
   assert.equal(await page.locator('#progress').isVisible(), false, 'the line makes room for the result')
   const seconds = +/^([\d.]+) seconds/.exec(await page.textContent('#sum'))[1]; assert.ok(seconds > 80 && seconds < 200, `${seconds} s`)
-  await page.click('#change'); assert.ok(await page.evaluate(() => document.getElementById('progress').hidden)); assert.deepEqual(wrong, [])
+  await page.click('#change'); await at(page, 'courses'); assert.ok(await page.evaluate(() => document.getElementById('progress').hidden)); assert.deepEqual(wrong, [])
 }
 const STATION = [['docks', 34], ['sleds', 190], ['airlock', 262], ['wall', 300], ['swing', 360], ['loop', 455], ['sails', 525], ['slope', 668], ['belts', 795], ['pistons', 822], ['spoke', 912], ['stairs', 1040]]
 

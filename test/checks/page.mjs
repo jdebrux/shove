@@ -1,6 +1,6 @@
 // What the page draws, and how it fits on every screen.
 import assert from 'node:assert/strict'
-import { PHONE, SHARP, alone, go, open } from '../browser.mjs'
+import { PHONE, SHARP, SIZES, alone, at, flaws, go, open } from '../browser.mjs'
 
 export default {
   /** What a racer sees MUST be what the rules make solid, on every course in every place. */
@@ -8,7 +8,7 @@ export default {
     const { page, wrong } = await open()
     const found = await page.evaluate(async () => {
       const T = await import('three'), list = await (await fetch('levels.json')).json(), out = [], ray = new T.Raycaster(), down = new T.Vector3(0, -1, 0), scenes = {}
-      for (const { id } of list) for (const place of [...document.querySelectorAll('[data-place]')].map(b => b.dataset.place)) {
+      for (const { id } of list) for (const place of [...document.querySelectorAll('[data-place]')].map(b => b.dataset.place).filter(Boolean)) {
         await shove.travel(id, { place }); const { level } = shove.course, { view, race } = shove, moving = new Set([...view.rafts, ...view.spinners, ...view.rollers, ...view.poppers, ...view.gates.flatMap(g => g.parts)]), where = `${id} in ${place}`, bad = []
         view.root.updateMatrixWorld(true)
         const still = []; view.root.traverse(o => { let up = o; while (up && !moving.has(up)) up = up.parent; if (o.isMesh && !up) still.push(o) })
@@ -61,22 +61,21 @@ export default {
     for (const f of found) { console.log(`   ${f.where}: ${f.ground} spots of ground, ${f.gaps} gaps and ${f.steps} steps checked`); f.bad.slice(0, 6).forEach(b => console.log('     ', b)) }
     assert.deepEqual(found.filter(f => f.bad.length || f.ground < 100).map(f => f.where), []); assert.deepEqual(wrong, [])
   },
-  /** Every button MUST be whole and on top, on small screens held either way. */
+  /** Everything on every screen MUST be whole, on top, big enough to press and easy to read, whatever the size. */
   async layout() {
-    await Promise.all([[360, 640], [390, 844], [667, 375], [844, 390], [820, 1180]].map(async ([width, height]) => {
-      const { page } = await open({ ...PHONE, viewport: { width, height } }), hidden = () => page.$$eval('button, summary, #news:not(:empty)', all => all.filter(b => b.checkVisibility()).filter(b => {
-        const r = b.getBoundingClientRect(); if (!r.width) return false
-        return b.scrollWidth > b.clientWidth + 1 || [[0.12, 0.5], [0.88, 0.5], [0.5, 0.12], [0.5, 0.88]].some(([x, y]) => { const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y); return !top || top !== b && !b.contains(top) && !(b.id === 'news' && top.id === 'view') })
-      }).map(b => b.textContent))
-      assert.deepEqual(await hidden(), [], `menu at ${width}x${height}`)
-      await page.tap('#play'); await go(page); await page.evaluate(() => document.getElementById('news').textContent = 'The pufferfish is holding the gate shut! Go round it, over it, or haul them off.'); assert.deepEqual(await hidden(), [], `race at ${width}x${height}`)
+    await Promise.all(SIZES.map(async ([width, height]) => {
+      const { page, wrong, snap } = await open({ ...PHONE, viewport: { width, height } }), size = `${width}x${height}`, fine = async state => assert.deepEqual(await flaws(page), [], `${state} at ${size}`)
+      await fine('home'); assert.ok(await page.evaluate(() => { const m = document.getElementById('menu'); return m.scrollHeight <= m.clientHeight }), `home fits ${size}`); await snap(`home-${size}`); await page.tap('#settings'); await page.tap('#menu summary >> visible=true'); await fine('settings'); await page.tap('.back >> visible=true')
+      await page.tap('[data-mode=race]'); await fine('courses'); await snap(`courses-${size}`); await page.tap('[data-course=pier]'); await at(page, 'ready'); await fine('getting ready'); await snap(`ready-${size}`)
+      await page.tap('#play'); await go(page); await page.evaluate(() => shove.tell('The pufferfish is holding the gate shut! Go round it, over it, or haul them off.', 'bad', 60)); await fine('a race')
+      await page.tap('#pause'); await fine('paused'); await page.tap('#tweak'); await fine('settings over a race'); await page.tap('.back >> visible=true'); await page.tap('#carry')
       // Runs on to just before the finish, then crosses it in the ordinary way.
       await page.evaluate(() => { const { race, course: { level: { route, finish } } } = shove, me = race.racers[0]; let long = -5; for (let i = 1; i <= finish; i++) long += Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z); race.auto(0, true); for (let i = 0; i < 5400 && me.along < long; i++) race.step() })
-      await page.waitForSelector('#end:not([hidden])', { timeout: 20000 }); assert.deepEqual(await hidden(), [], `result at ${width}x${height}`); await page.close()
+      await page.waitForSelector('#end:not([hidden])', { timeout: 20000 }); await fine('the result'); await snap(`end-${size}`); assert.deepEqual(wrong, []); await page.close()
     }))
   },
   async phone() {
-    const { page, wrong, snap, me } = await open(PHONE), cdp = await page.context().newCDPSession(page), touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const { page, wrong, snap, me } = await open(PHONE, '#pier'), cdp = await page.context().newCDPSession(page), touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
     await snap('phone-intro'); await page.tap('#play'); await alone(page); await go(page); const a = await me()
     await touch('touchStart', { x: 100, y: 600, id: 1 }); await touch('touchMove', { x: 100, y: 540, id: 1 }); await page.waitForTimeout(700)
     await touch('touchStart', { x: 100, y: 540, id: 1 }, { x: 330, y: 700, id: 2 }); await page.waitForFunction(() => !shove.race.racers[0].on, null, { timeout: 1500 }); await snap('phone')

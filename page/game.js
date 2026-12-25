@@ -1,4 +1,5 @@
 // What every mode shares: the scene, the camera, the controls, the course on show, and the race being drawn.
+import * as T from 'three'
 import { between, turning, CUE, TICK } from './race.js'
 import { Pose } from './pose.js'
 import { Chase } from './camera.js'
@@ -9,7 +10,7 @@ import { buildCast } from './cast.js'
 import { buildGear, GEAR } from './gear.js'
 import { M, kit } from './kit.js'
 import { buildWorld, PLACES } from './world.js'
-import { SCHEMES, applyScheme } from './looks.js'
+import { SCHEMES, U, applyScheme } from './looks.js'
 import * as words from './words.js'
 
 export const $ = id => document.getElementById(id)
@@ -23,7 +24,7 @@ const screen = new Screen($('view')), chase = new Chase(), poses = Array.from({ 
 const cast = buildCast(detail), gear = buildGear(detail, cast); screen.scene.add(cast.root, gear.root)
 let bank = 0, last = 0
 
-/** The one shared state. Modes read it, and change it only through the functions below. */
+/** The one shared state. Modes read it, and change it only through its functions. page/menu.js adds a few more. */
 export const game = {
   screen, chase, poses, cast, sound, phone, detail,
   /** The race being drawn, which of its racers is the player, and whether a person is playing it. */
@@ -32,40 +33,61 @@ export const game = {
   mode: null,
   /** The course on show, what is drawn of it, and the picks made on the menu. */
   course: null, view: null, pick: { course: '', place: '', scheme: '', gear: 1 },
+  /** The scenery and colours the player wants on every course. An empty one leaves it to the course. */
+  look: { place: '', scheme: '' },
+  /** Whether the menu hides the whole race. Nothing moves or is drawn then. */
+  covered: false,
   /** The courses on the menu, and what loads one: `load.url(address)` or `load.bytes(bytes)`. */
   list: [], load: null,
-  tell: words.tell, choose, visit, travel, enter, show, menu, start, pause, end, order, puff, resize: () => screen.resize(chase.lens),
+  tell: words.tell, choose, wear, restyle, travel, enter, photo, show, menu, start, end, order, puff, resize: () => screen.resize(chase.lens),
 }
-const { pick } = game
+const { pick, look } = game
 
 // The course, the place it is set in, and the colours are all chosen separately.
 const courses = new Map(), worlds = new Map()
 let trips = 0
-/** Colours and place fall back to the first of each, because a level can name ones this page does not have. */
-function choose(next) {
-  Object.assign(pick, next); if (!GEAR[pick.gear]) pick.gear = 1
-  if (!PLACES.some(p => p.id === pick.place)) pick.place = PLACES[0].id
-  const scheme = SCHEMES.find(s => s.id === pick.scheme) || SCHEMES[0], { level } = game.course; pick.scheme = scheme.id
-  const key = pick.course + '/' + pick.place, view = game.view = worlds.get(key) ?? buildWorld(detail, level, pick.place)
-  // The last few worlds are kept, so switching back is instant.
+/** What is drawn of a course in a place. The last few are kept, so switching back is instant. */
+function world(id, level, place) {
+  const key = id + '/' + place, view = worlds.get(key) ?? buildWorld(detail, level, place)
   worlds.delete(key); worlds.set(key, view); screen.scene.add(view.root)
-  for (const [k, w] of worlds) { w.root.visible = w === view; if (worlds.size > 4 && w !== view) { w.dispose(); worlds.delete(k) } }
-  chase.lens.far = view.reach; chase.sea = level.sea; applyScheme(scheme, view.space)
-  for (const k of ['course', 'place', 'scheme', 'gear']) document.querySelectorAll(`[data-${k}]`).forEach(b => b.setAttribute('aria-pressed', b.dataset[k] === String(pick[k])))
-  $('about').textContent = GEAR[pick.gear].about
-  try { localStorage.pierPick = JSON.stringify(pick) } catch {}
+  for (const [k, w] of worlds) { w.root.visible = w === view; if (worlds.size > 5 && w !== view && w !== game.view) { w.dispose(); worlds.delete(k) } }
+  return view
 }
-function visit(id) { choose({ place: id, scheme: PLACES.find(p => p.id === id).scheme }) }
+const paint = (scheme, space) => applyScheme(SCHEMES.find(s => s.id === scheme), space)
+/** Colours and place fall back to the first of each, because a level can name ones this page does not have. */
+function known({ place, scheme }) { return { place: (PLACES.find(p => p.id === place) ?? PLACES[0]).id, scheme: (SCHEMES.find(s => s.id === scheme) ?? SCHEMES[0]).id } }
+function choose(next) {
+  Object.assign(pick, next); Object.assign(pick, known(pick)); if (!GEAR[pick.gear]) pick.gear = 1
+  const { level } = game.course, view = game.view = world(pick.course, level, pick.place); chase.lens.far = view.reach; chase.sea = level.sea; paint(pick.scheme, view.space)
+  document.querySelectorAll('[data-gear]').forEach(b => b.setAttribute('aria-pressed', b.dataset.gear === String(pick.gear)))
+  // Only a course that is there next time is worth remembering.
+  if (game.list.some(l => l.id === pick.course) || pick.course.startsWith('my-')) game.last = pick.course
+  try { localStorage.pierPick = JSON.stringify({ course: game.last, gear: pick.gear }) } catch {}
+}
+/** The place and colours to show a level in. Scenery from somewhere else brings its own colours. */
+function wear(level) { return { place: look.place || level.place, scheme: look.scheme || (look.place ? PLACES.find(p => p.id === look.place).scheme : level.colours) } }
+/** Changes what the player wants every course to look like. */
+function restyle(next) { Object.assign(look, next); try { localStorage.shoveLook = JSON.stringify(look) } catch {} choose(game.mode.dress?.() ?? wear(game.course.level)) }
 /** Shows a loaded course, in the place and colours it was made for unless `as` says otherwise. Every different course MUST have its own `id`. */
 function enter(course, id, as = {}) { trips++; game.course = course; choose({ course: id, place: course.level.place, scheme: course.level.colours, ...as }) }
-/** Loads a course from the menu, and races rivals round it behind the menu. */
+/** Loads a course from the menu, and lines everyone up on it behind the menu. */
 async function travel(id, as) {
   const trip = ++trips
   if (!courses.has(id)) courses.set(id, await game.load.url(id + '.json'))
   // Another course was picked while this one loaded.
-  if (trip !== trips) return
-  enter(courses.get(id), id, as); menu()
-  try { history.replaceState(null, '', '#' + id) } catch {}
+  if (trip !== trips) return false
+  const course = courses.get(id); enter(course, id, { ...wear(course.level), ...as }); menu(); return true
+}
+
+const above = new T.PerspectiveCamera(40, 1, 1, 3000)
+/** Takes a picture of a course from above. The menu MUST cover the race meanwhile, because this borrows the screen. */
+function photo(canvas, { level }, id, as = {}) {
+  const { place, scheme } = known({ place: level.place, scheme: level.colours, ...as }), view = world(id, level, place), all = [...level.blocks, ...level.rafts.map(r => ({ x0: r.x - r.half_x, x1: r.x + r.half_x, z0: r.z - r.half_z, z1: r.z + r.half_z }))]
+  const least = k => Math.min(...all.map(b => b[k])), most = k => Math.max(...all.map(b => b[k])), x = (least('x0') + most('x1')) / 2, z = (least('z0') + most('z1')) / 2, far = Math.hypot(most('x1') - least('x0'), most('z1') - least('z0')) / 2 / Math.tan(20 * Math.PI / 180) * 0.8
+  const hidden = [cast.root, gear.root, dust[0].parent].map(o => [o, o.visible]); hidden.forEach(([o]) => { o.visible = false }); paint(scheme, view.space); U.uHazeK.value = 0
+  const { width, height } = screen.gl.domElement, side = Math.min(width, height); above.aspect = width / height; above.fov = 2 * Math.atan(Math.tan(20 * Math.PI / 180) * height / side) * 180 / Math.PI; above.position.set(x + far * 0.42, far * 0.62, z + far * 0.66); above.lookAt(x, 0, z); above.updateProjectionMatrix()
+  screen.draw(above, x, z, null, 0); canvas.width = canvas.height = Math.min(640, side); canvas.getContext('2d').drawImage(screen.gl.domElement, (width - side) / 2, (height - side) / 2, side, side, 0, 0, canvas.width, canvas.height)
+  hidden.forEach(([o, was]) => { o.visible = was }); if (view !== game.view) { view.root.visible = false; game.view.root.visible = true } paint(pick.scheme, game.view.space)
 }
 
 // Puffs of dust and spray.
@@ -96,36 +118,37 @@ function hear(event) {
 
 /** Swaps in a race to draw. `me` is the player's seat, and `playing` is false for the race behind the menu. */
 function show(race, { me = 0, playing = true } = {}) {
-  if (game.paused) pause()
-  game.race?.close(); Object.assign(game, { race, me, playing }); bank = 0
+  game.paused = false; game.race?.close(); Object.assign(game, { race, me, playing }); bank = 0
   const r = race.racers[me]; chase.cut(r.face, r.y); words.fresh(race)
-  $('intro').hidden = playing; $('end').hidden = true; $('big').textContent = ''
-  for (const id of ['hud', 'gear', 'pause', 'menu']) $(id).hidden = !playing
-  if (playing) $('view').focus()
+  $('end').hidden = true; $('big').textContent = ''; $('gear').hidden = $('hud').hidden = !playing
+  game.shown(); if (playing) $('view').focus()
 }
-/** Back to the menu, with rivals racing each other behind it. */
-function menu() {
+/** Swaps the race for one that has not begun, which waits at the start behind the menu. The player has `gear` on their back. */
+function menu(gear = pick.gear) {
   if (game.playing) game.mode.leave?.()
-  const race = game.course.start({ seed: seed(), people: 0, total: RACERS }); while (race.countdown > 0) race.step()
-  show(race, { playing: false })
+  show(game.course.start({ seed: 1, people: 0, total: RACERS, gear }), { playing: false })
 }
 function start() { sound.wake(); game.mode.start() }
-function pause() { if (!game.playing && !game.paused || game.mode.live) return; const p = game.paused = !game.paused; $('pause').textContent = p ? 'Play on' : 'Freeze'; $('pause').setAttribute('aria-pressed', p) }
 /** The racers, from first to last. */
 function order() { return [...game.race.racers].sort((a, b) => (a.finish || 1e6) - (b.finish || 1e6) || b.along - a.along) }
-/** Shows the card that ends a race. */
-function end(title, text) { game.tell(''); $('end').hidden = false; $('gear').hidden = true; $('place').textContent = title; $('sum').textContent = text }
+/** Shows the card that ends a race. Either button can be left out with null. */
+function end(title, text, { again = 'Race again', change = 'Change course' } = {}) {
+  game.tell(''); $('end').hidden = false; $('gear').hidden = $('pause').hidden = true; $('place').textContent = title; $('sum').textContent = text
+  for (const [id, words] of [['again', again], ['change', change]]) { $(id).hidden = !words; $(id).textContent = words ?? '' }
+}
 
 const controls = game.controls = new Controls($('view'), {
-  stick: $('stick'), buttons: { jump: $('t-jump'), shove: $('t-shove'), left: $('g-left'), right: $('g-right') }, playing: () => game.playing, look: d => chase.spin += d,
+  stick: $('stick'), buttons: { jump: $('t-jump'), shove: $('t-shove'), left: $('g-left'), right: $('g-right') }, playing: () => game.playing && $('menu').hidden && !$('paused').open, look: d => chase.spin += d,
   key(code) {
     if (game.mode.key?.(code)) return true
+    if (document.querySelector('dialog[open]:not(#paused)')) return false
     const n = /^Digit([1-9])$/.exec(code)
-    if (n && SCHEMES[n[1] - 1]) choose({ scheme: SCHEMES[n[1] - 1].id })
-    else if (code === 'KeyT') visit(PLACES[(PLACES.findIndex(p => p.id === pick.place) + 1) % PLACES.length].id)
-    else if (code === 'KeyP') pause()
-    else if (code === 'Escape' && game.playing) menu()
+    if (code === 'Escape') game.back()
+    else if (code === 'KeyP' && game.playing) game.pause()
     else if (code === 'KeyM') game.mute(!sound.mute)
+    else if (game.covered) return false
+    else if (n && SCHEMES[n[1] - 1]) restyle({ scheme: SCHEMES[n[1] - 1].id })
+    else if (code === 'KeyT') restyle({ place: PLACES[(PLACES.findIndex(p => p.id === pick.place) + 1) % PLACES.length].id })
     else return false
     return true
   },
@@ -174,17 +197,19 @@ function banner(me) {
 function frame(now) {
   requestAnimationFrame(frame)
   const real = (now - last) / 1000, dt = Math.min(0.05, Math.max(0.001, real)); last = now
-  screen.tune(real, now, chase.lens)
   if (game.mode.frame?.(dt)) return
+  game.steer(dt)
+  if (game.covered) return
+  screen.tune(real, now, chase.lens)
   if (!game.paused) {
     game.time += dt; bank += dt * (game.race.pace ?? 1)
-    while (bank >= TICK) { bank -= TICK; step() }
-    if (!game.playing && game.race.racers.every(r => r.finish)) menu()
+    // Behind the menu they only stand and breathe.
+    while (bank >= TICK) { bank -= TICK; if (game.playing) step() }
     const { race } = game, t = bank / TICK, me = race.racers[game.me]
     race.racers.forEach((r, i) => poses[i].advance(r, t, dt, game.time))
     words.fade(dt); movePuffs(dt); chase.follow(me, poses[game.me], race, dt, controls.drag)
     if (game.playing) { banner(me); words.advise(game, me) }
-  }
+  } else if (!$('menu').hidden) chase.follow(game.race.racers[game.me], poses[game.me], game.race, dt, null) // Camera settings show at once, even while paused.
   draw(bank / TICK)
 }
-export function run() { requestAnimationFrame(t => { last = t; frame(t); $('load').remove(); $('play').disabled = false }) }
+export function run() { requestAnimationFrame(t => { last = t; frame(t); $('load').remove(); $('modes').inert = false }) }

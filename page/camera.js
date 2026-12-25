@@ -4,7 +4,9 @@ import { wrap } from './race.js'
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), ease = (k, dt) => 1 - Math.exp(-k * dt)
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
-const DEFAULT = { dist: 5.6, high: 2.2, wide: 66, swing: !calm }
+/** Three ways to follow. Players can also set each number by hand. */
+export const VIEWS = [{ id: 'close', name: 'Close', dist: 4.2, high: 1.6, wide: 62 }, { id: 'normal', name: 'Normal', dist: 5.6, high: 2.2, wide: 66 }, { id: 'far', name: 'Far', dist: 9, high: 4.4, wide: 66 }]
+const { dist, high, wide } = VIEWS[1], DEFAULT = { dist, high, wide, swing: !calm }
 
 export class Chase {
   /** `sea` is the height of the water. The camera stays above it. */
@@ -15,9 +17,10 @@ export class Chase {
     this.lens = new T.PerspectiveCamera(66, 1.6, 0.2, 700); this.look = new T.Vector3(); this.cut(Math.PI)
   }
   save() { try { localStorage.pierCam = JSON.stringify(this.set) } catch {} }
-  restore() { Object.assign(this.set, DEFAULT); this.save() }
   /** Snaps behind a racer who faces `yaw`. */
   cut(yaw, y = 0) { Object.assign(this, { yaw, y, spin: 0, air: 0, roll: 0, kick: 0 }) }
+  /** Centres the picture in the top left `w` by `h` pixels of the window, which is what the menu leaves free. `back` above 1 shows more around it. */
+  aim(w, h, back = 1) { this.lens.setViewOffset(innerWidth, innerHeight, (innerWidth - back * w) / 2, (innerHeight - back * h) / 2, innerWidth * back, innerHeight * back) }
   get heading() { return this.yaw + this.spin }
 
   follow(r, pose, race, dt, dragging) {

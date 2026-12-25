@@ -24,8 +24,7 @@ export function makeIsland(seed, hard) {
   wake(); const island = JSON.parse(taken(rules.island_text(seed, hard, text, TEXT)))
   const { level, start } = game.load.bytes(bytes(JSON.stringify(island.level)))
   const trip = (gear, options) => new Trip(start({ seed, people: 1, total: 1 + island.lairs.length }), island, level, gear, options)
-  // Behind the menu, a guide shows what the island is like.
-  return { level, island, trip, start: options => options.people ? start(options) : trip(1 + seed % 2, { guide: 1 }) }
+  return { level, island, trip, start: options => options.people ? start(options) : trip(options.gear ?? 1) }
 }
 
 /** A trip has the same shape as a race with one racer in it. Pests are kept apart, because a race would draw them as racers. */

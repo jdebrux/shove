@@ -9,7 +9,7 @@ const SOUNDS = {
 }
 let context
 export const sound = {
-  mute: false,
+  mute: (() => { try { return localStorage.shoveMute === 'yes' } catch { return false } })(),
   /** Browsers only allow sound after a click or key press. */
   wake() { context ||= globalThis.AudioContext && new AudioContext(); context?.resume?.() },
   play(name) {

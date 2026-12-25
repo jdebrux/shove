@@ -15,6 +15,10 @@ const real = kids => kids.filter(k => k !== null && k !== undefined && k !== fal
 /** Swaps everything inside an element. */
 export const fill = (e, ...kids) => e.replaceChildren(...real(kids))
 export function draw(name) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ico'); p.setAttribute('d', ICONS[name]); s.append(p); return s }
+/** A screen of the menu, with its title and its way back. A mode makes its own, and lists them as `screens`. */
+export const screen = (id, title, ...kids) => el('section', { className: 'screen', hidden: true, data: { at: id } }, el('header', {}, el('button', { className: 'back', aria: { label: 'Back' } }), el('h1', { textContent: title })), ...kids)
+/** A picture, some words, and what pressing them does. `picture` is an address, or nothing for one that is still to be taken. */
+export const card = (name, about, picture, more = {}) => el('button', { className: 'card', ...more }, picture ? el('img', { src: picture, alt: '', loading: 'lazy' }) : el('canvas', { width: 1, height: 1 }), el('b', { textContent: name }), ...[about].flat().map(t => el('span', { textContent: t })))
 /** A box over everything, which Esc closes. `kids` is given a way to close it. */
 export function sheet(title, kids, onClose) {
   // One at a time, or closing the top one would show a stale one.

@@ -2,103 +2,67 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Shove!</title>
+<title>Shove</title>
 <meta name="claude:search" content="A playable 3D obstacle race. Run as a gull with chips on its head against a crab, walrus, flamingo, frog and pufferfish. Shove them off the edge, jump a spinning striped bar and cross drifting rafts. Flat, crisp cartoon graphics with no outlines, in five places (pier, city rooftops, snowy mountains, space station, toy factory) and seven colour schemes that mix freely. Also known as a party racer or obstacle course.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2350d8">
+<link rel="icon" href="art/mark.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Rubik:wght@400;600&display=swap">
-<style>
-:root{color-scheme:light;--ink:#241a3a;--cream:#fff4e2;--violet:#5b27e0;--yellow:#ffc93a;--edge:max(16px,env(safe-area-inset-left))}
-*{box-sizing:border-box;min-width:0}
-[hidden]{display:none!important}
-html,body{height:100%;margin:0;overflow:hidden;background:#16b4e6;color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif}
-#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
-h1,h2,#pos,#big{font-family:"Lilita One",Rubik,sans-serif;font-weight:400;line-height:1.05;margin:0}
-.card{position:fixed;background:var(--cream);border:3px solid var(--ink);border-radius:18px;box-shadow:6px 6px 0 var(--ink);padding:22px 24px}
-#intro{left:var(--edge);bottom:max(20px,env(safe-area-inset-bottom));width:min(400px,calc(100% - 32px));max-height:calc(100% - 40px);overflow:auto;padding-top:0}
-#intro header{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 -24px 4px;padding:18px 24px 10px;background:var(--cream)}#play{white-space:nowrap;padding:0 22px}
-h1{font-size:clamp(32px,6vw,44px)}
-p{margin:8px 0 14px}
-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0 0 18px;font-size:15px}
-dt{font-weight:600}dd{margin:0}
-button{font:400 20px/1 "Lilita One",Rubik,sans-serif;color:#fff;background:var(--violet);border:3px solid var(--ink);border-radius:14px;min-height:50px;padding:0 26px;cursor:pointer}
-button:hover{background:#7240f5}button:disabled{opacity:.6;cursor:wait}
-:focus-visible{outline:4px solid var(--yellow);outline-offset:2px}
-#hud{position:fixed;left:var(--edge);top:max(14px,env(safe-area-inset-top));display:flex;align-items:baseline;gap:14px;background:var(--ink);color:var(--cream);border-radius:14px;padding:8px 18px;pointer-events:none}
-#pos{font-size:36px;color:var(--yellow)}#clock{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
-#big{position:fixed;inset:24% 0 auto;text-align:center;font-size:clamp(64px,14vw,132px);color:var(--cream);-webkit-text-stroke:8px var(--ink);paint-order:stroke fill;pointer-events:none}
-#end{left:50%;top:max(190px,18%);transform:translateX(-50%);text-align:center;width:min(380px,calc(100% - 32px))}#end h2{font-size:38px}
-details{position:fixed;right:max(16px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top));background:var(--cream);border:3px solid var(--ink);border-radius:14px;width:252px;font-size:15px}
-summary{cursor:pointer;padding:9px 16px;font-weight:600;min-height:44px}
-details:not([open]){width:auto}
-.set{padding:0 16px 14px;display:grid;gap:10px}
-.set label{display:grid;grid-template-columns:1fr auto;column-gap:8px}
-.set input[type=range]{grid-column:1/-1;width:100%;height:28px;margin:0;accent-color:var(--violet)}
-.set .tick{align-items:center;min-height:32px}.tick input{width:22px;height:22px;margin:0;accent-color:var(--violet)}
-#reset,.quiet{font:600 15px Rubik,sans-serif;min-height:44px;background:none;color:var(--ink);border-width:2px}#reset:hover,.quiet:hover{background:#f1e2c8}
-.pair{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-#modes,#panels .seg{margin:0 0 12px;flex-wrap:wrap}#about{margin:-4px 0 14px;font-size:15px}#panels .seg button,#modes button{font:600 16px/1.1 Rubik,sans-serif;min-height:48px;padding:0 8px;flex:1 1 40%;color:var(--ink);background:var(--cream)}#modes button{flex:1 1 auto;padding:0 6px}#panels .seg button:hover,#modes button:hover{background:#f1e2c8}#panels .seg button[aria-pressed=true],#modes button[aria-pressed=true]{background:var(--violet);color:var(--cream)}
-.seg{display:flex;background:var(--cream);border:3px solid var(--ink);border-radius:14px;overflow:hidden}
-.seg button{border:0;border-radius:0;border-left:2px solid var(--ink)}.seg button:first-child{border-left:0}
-.seg :focus-visible{outline-offset:-5px}
-#bar{position:fixed;right:calc(max(16px,env(safe-area-inset-right)) + 176px);top:max(14px,env(safe-area-inset-top));display:flex;gap:8px}
-#bar button,.many button{font:600 15px/1.1 Rubik,sans-serif;min-height:44px;padding:0 12px;white-space:nowrap;color:var(--ink);background:var(--cream)}
-#bar button:hover,.many button:hover{background:#f1e2c8}#bar button[aria-pressed=true],.many button[aria-pressed=true]{background:var(--ink);color:var(--cream)}
-.many{display:flex;flex-wrap:wrap;gap:6px}.many button{border-width:2px;border-radius:10px;padding:0 10px}.set h2{font:600 15px Rubik,sans-serif}
-#panel{max-height:calc(100% - 28px);overflow:auto;z-index:2}
-@media(max-width:720px){#intro{max-height:calc(100% - 100px)}#bar{right:16px;top:calc(max(14px,env(safe-area-inset-top)) + 62px)}#end{top:max(150px,18%)}}
-@media(max-height:560px) and (min-width:600px){#intro{width:320px;max-height:calc(100% - 40px)}#intro p:not(#load){display:none}#intro dl{margin-bottom:0}#news{top:14px;max-width:calc(100% - 440px)}}
-@media(max-height:700px){#pitch{display:none}#end{top:max(100px,20%)}}
-#news{position:fixed;left:50%;top:calc(max(14px,env(safe-area-inset-top)) + 72px);transform:translateX(-50%);max-width:calc(100% - 32px);padding:9px 18px;border-radius:14px;background:var(--ink);color:var(--cream);font-weight:600;text-align:center;pointer-events:none}#news:empty{display:none}#news.bad{background:#b3201a}#news.good{background:#0b6b52}
-#gear{position:fixed;right:var(--edge);bottom:max(20px,env(safe-area-inset-bottom));display:flex;gap:10px}
-.slot{position:relative;width:126px;min-height:62px;padding:8px 12px;text-align:left;color:var(--ink);background:var(--cream);touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}.slot:hover{background:var(--cream)}
-.slot b{display:block;font:400 19px/1.1 "Lilita One",Rubik,sans-serif}.slot small{display:block;font:600 13px/1.3 Rubik,sans-serif;white-space:nowrap}.slot kbd{position:absolute;right:8px;top:7px;font:600 13px/1.5 Rubik,sans-serif;min-width:22px;text-align:center;border-radius:6px;background:var(--ink);color:var(--cream)}
-.slot[data-now=empty]{background:#fff4e2b0;border-style:dashed}.slot[data-now=ready],.slot[data-now=ready]:hover{background:var(--yellow)}.slot[data-now=down],.slot[data-now=down]:hover{background:var(--violet);color:var(--cream)}
-.slot i{position:absolute;left:0;bottom:0;height:6px;width:100%;background:var(--violet);transform-origin:left;transform:scaleX(0)}
-#stick{display:none;position:fixed;width:108px;height:108px;margin:-54px 0 0 -54px;border-radius:50%;border:4px solid var(--cream);background:#241a3a55;pointer-events:none}
-#stick i{position:absolute;inset:28px;border-radius:50%;background:var(--cream)}
-#touch{display:none;position:fixed;right:max(20px,env(safe-area-inset-right));bottom:max(26px,env(safe-area-inset-bottom));gap:14px;align-items:end}
-#touch button{width:86px;height:86px;padding:0;border-radius:50%;touch-action:none;user-select:none;-webkit-user-select:none}#t-shove{background:#d92b1c}
-@media(pointer:coarse){body.on #touch{display:flex}.keys,.slot kbd{display:none}#gear{right:max(20px,env(safe-area-inset-right));bottom:calc(max(26px,env(safe-area-inset-bottom)) + 100px)}.slot{width:122px}}
-@media(pointer:fine){.taps{display:none}}
-</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chango&family=Outfit:wght@500;700&display=swap">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="The race, seen from behind your racer"></canvas>
 <div id="hud" hidden><span id="pos">1st</span><span><span id="clock">0.0</span> s</span></div>
 <div id="big" role="status"></div>
-<section id="intro" class="card">
-<header><h1>Shove!</h1><button id="play" disabled>Race</button></header>
-<p id="load">Loading…</p>
-<p id="pitch">Race five rivals to the finish. Bring one thing, and shove them to steal theirs.</p>
-<div id="modes" class="seg" role="group" aria-label="Way to play"></div>
-<div id="panels"><div id="panel-race">
-<div id="courses" class="seg" role="group" aria-label="Course"></div>
-<div id="bring" class="seg" role="group" aria-label="What to bring" aria-describedby="about"></div>
-<p id="about"></p>
-</div></div>
-<dl class="keys"><dt>Move</dt><dd>WASD or arrow keys</dd><dt>Jump</dt><dd>Space</dd><dt>Shove</dt><dd>Click, E or Shift</dd><dt>Use gear</dt><dd>Q and F</dd><dt>Look</dt><dd>Drag with the mouse</dd><dt>Colours, place</dt><dd>1 to 9, T</dd><dt>Freeze, menu</dt><dd>P, Esc</dd><dt>Stuck?</dt><dd>R, back to the last save</dd></dl>
-<dl class="taps"><dt>Move</dt><dd>Drag on the left side</dd><dt>Look</dt><dd>Drag on the right side</dd><dt>The rest</dt><dd>Buttons, bottom right</dd></dl>
-</section>
-<section id="end" class="card" hidden><h2 id="place"></h2><p id="sum"></p><div class="pair"><button id="again">Race again</button><button id="change" class="quiet">Change course</button></div></section>
-<details id="panel"><summary>Look and feel</summary><div class="set">
-<h2>Place</h2><div id="places" class="many" role="group" aria-label="Place"></div>
-<h2>Colours</h2><div id="schemes" class="many" role="group" aria-label="Colours"></div>
-<h2>Camera</h2>
-<label>Distance <output id="dist-v"></output><input id="dist" type="range" min="3" max="14" step="0.2"></label>
-<label>Height <output id="high-v"></output><input id="high" type="range" min="0.8" max="10" step="0.2"></label>
-<label>Width of view <output id="wide-v"></output><input id="wide" type="range" min="45" max="95" step="1"></label>
-<label class="tick">Swing low on jumps <input id="swing" type="checkbox"></label>
-<label class="tick">Mute <input id="mute" type="checkbox"></label>
-<button id="reset">Reset camera</button></div></details>
-<nav id="bar"><button id="pause" aria-pressed="false" hidden>Freeze</button><button id="menu" hidden>Menu</button></nav>
 <div id="news" role="status"></div>
+<button id="pause" class="pill" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="5"/></svg><span>Pause</span></button>
 <div id="gear" hidden><button id="g-left" class="slot"><kbd>Q</kbd><b></b><small></small><i></i></button><button id="g-right" class="slot"><kbd>F</kbd><b></b><small></small><i></i></button></div>
 <div id="stick"><i></i></div>
 <div id="touch"><button id="t-shove">Shove</button><button id="t-jump">Jump</button></div>
+<section id="end" hidden><img src="art/running.svg" alt=""><h2 id="place"></h2><p id="sum"></p><button id="again" class="main"></button><button id="change" class="main soft"></button></section>
+
+<main id="menu">
+<section class="screen" data-at="home">
+<button id="settings" class="pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9M19 7h2M3 17h2M12 17h9"/><circle cx="15.5" cy="7" r="3"/><circle cx="8.5" cy="17" r="3"/></svg>Settings</button>
+<h1><img src="art/logo.svg" alt="Shove"></h1>
+<p id="load">Loading…</p>
+<nav id="modes" aria-label="Ways to play"></nav>
+</section>
+<section class="screen" data-at="courses" hidden>
+<header><button class="back" aria-label="Back"></button><h1>Pick a course</h1></header>
+<div id="courses" class="cards"></div>
+<div id="own" hidden><h2>Your own</h2><div class="cards"></div></div>
+</section>
+<section class="screen aside" data-at="ready" hidden>
+<header><button class="back" aria-label="Back"></button><h1 id="name"></h1></header>
+<p id="about"></p>
+<h2>Bring one thing</h2>
+<div id="bring" class="two" role="group" aria-label="What to bring"></div>
+<div id="extras"></div>
+<div class="keys"><span><kbd>WASD</kbd>Run</span><span><kbd>Space</kbd>Jump</span><span><kbd>Click</kbd>Shove</span><span><kbd>Q</kbd>Use gear</span></div>
+<p class="taps">Drag on the left to run. Jump and shove are on the right.</p>
+<footer><button id="play" class="main">Go!</button></footer>
+</section>
+<section class="screen aside" data-at="settings" hidden>
+<header><button class="back" aria-label="Back"></button><h1>Settings</h1></header>
+<div class="group"><h2>Sound</h2><div id="sounds" class="many" role="group" aria-label="Sound"></div></div>
+<div class="group"><h2>Camera</h2><div id="cameras" class="many" role="group" aria-label="Camera"></div>
+<details><summary>Fine tuning</summary>
+<label>Distance <output id="dist-v"></output><input id="dist" type="range" min="3" max="14" step="0.2"></label>
+<label>Height <output id="high-v"></output><input id="high" type="range" min="0.8" max="10" step="0.2"></label>
+<label>Width of view <output id="wide-v"></output><input id="wide" type="range" min="45" max="95" step="1"></label>
+<label class="tick">Swing low on jumps <input id="swing" type="checkbox"></label></details></div>
+<div class="group"><h2>Colours</h2><div id="schemes" class="many" role="group" aria-label="Colours"></div></div>
+<div class="group" id="scenery"><h2>Scenery</h2><div id="places" class="many" role="group" aria-label="Scenery"></div></div>
+<div class="group"><h2>Controls</h2>
+<div class="keys"><span><kbd>WASD</kbd>Run</span><span><kbd>Space</kbd>Jump</span><span><kbd>Click</kbd><kbd>E</kbd>Shove</span><span><kbd>Q</kbd>Left gear</span><span><kbd>F</kbd>Right gear</span><span><kbd>Drag</kbd>Look round</span><span><kbd>R</kbd>Back to the last save</span><span><kbd>Esc</kbd>Pause</span><span><kbd>M</kbd>Sound</span></div>
+<p class="taps">Drag on the left to run and on the right to look. Buttons do the rest.</p></div>
+</section>
+</main>
+<dialog id="paused" aria-labelledby="paused-title"><h2 id="paused-title">Paused</h2><button id="carry" class="main">Carry on</button><button id="afresh" class="main soft">Start again</button><button id="tweak" class="main soft">Settings</button><button id="leave" class="main soft">Leave</button></dialog>
 <script>
 for (const n of ['error', 'unhandledrejection']) addEventListener(n, () => { const l = document.getElementById('load'); if (l) l.textContent = 'The game could not start in this browser.' })
-new MutationObserver(() => document.body.classList.toggle('on', document.getElementById('intro').hidden)).observe(document.getElementById('intro'), { attributes: true })
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 <script type="module" src="play.js"></script>

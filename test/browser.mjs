@@ -25,3 +25,37 @@ export const ready = page => page.waitForFunction(() => globalThis.shove && !doc
 // Rivals who stand still, so that nobody shoves the player while a check is pressing buttons.
 export const alone = page => page.evaluate(() => shove.race.racers.forEach((r, i) => i && shove.race.auto(i, false)))
 export const go = page => page.waitForFunction(() => shove.race.clock > 0, null, { timeout: 8000 })
+
+/** The sizes every screen MUST fit: phones held both ways, a tablet and a laptop. */
+export const SIZES = [[360, 640], [390, 844], [667, 375], [844, 390], [820, 1180], [1280, 720]]
+/** What is wrong with everything on show: too small to press, cut off, underneath something, or hard to read. An open sheet is all that counts while it is open. */
+export const flaws = (page, within = 'body') => page.evaluate(within => {
+  const out = [], root = document.querySelector('dialog[open]') ?? document.querySelector(within), name = b => b.id || b.getAttribute('aria-label') || b.textContent.trim().slice(0, 30), OVER = '#news, #hud, #trip-hud, #progress'
+  const seen = [...root.querySelectorAll('button, input, summary, ' + OVER)].filter(b => b.checkVisibility({ visibilityProperty: true }) && !b.closest('#d-pins') && b.getBoundingClientRect().width && !(b.id === 'news' && !b.textContent))
+  for (const b of seen) {
+    const press = !b.matches(OVER); if (press) b.scrollIntoView({ block: 'center', inline: 'nearest' }); const r = b.getBoundingClientRect(), box = b.type === 'checkbox' ? b.closest('label').getBoundingClientRect() : r
+    if (press && b.type !== 'range' && (box.height < 43.5 || box.width < 43.5)) out.push(`${name(b)} is ${box.width | 0} by ${box.height | 0}`)
+    if (b.localName !== 'input' && b.scrollWidth > b.clientWidth + 1 && b.id !== 'progress') out.push(`${name(b)} is too narrow for its words`)
+    if (r.left < 0 || r.right > innerWidth + 1) out.push(`${name(b)} is off the side`)
+    if (press) for (const [x, y] of [[0.12, 0.5], [0.88, 0.5], [0.5, 0.12], [0.5, 0.88]]) { const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y); if (!top || top !== b && !b.contains(top)) { out.push(`${name(b)} is under ${top ? top.id || top.className || top.localName : 'the edge of the screen'}`); break } }
+  }
+  // Nothing that floats over a race may cover anything else that does.
+  const over = root === document.body && document.body.matches('.on') ? [...document.querySelectorAll(OVER + ', #pause, #gear .slot, #touch button, #end')].filter(e => e.checkVisibility({ visibilityProperty: true }) && !(e.id === 'news' && !e.textContent)) : []
+  over.forEach((a, i) => over.slice(i + 1).forEach(b => { const [p, q] = [a, b].map(e => e.getBoundingClientRect()); if (p.right > q.left + 1 && q.right > p.left + 1 && p.bottom > q.top + 1 && q.bottom > p.top + 1) out.push(`${name(a)} and ${name(b)} overlap`) }))
+  // Text has to stand out from whatever is painted behind it.
+  const light = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }, rgb = t => t.match(/[\d.]+/g).map(Number)
+  for (const e of root.querySelectorAll('*')) {
+    if (!e.checkVisibility({ visibilityProperty: true }) || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) || e.closest('.d-unseen, script')) continue
+    let p = e, back; while (p) { const c = rgb(getComputedStyle(p).backgroundColor); if (c[3] !== 0) { back = c; break } p = p.parentElement } if (!back) { out.push(`${name(e)} has nothing behind its words`); continue }
+    const a = light(rgb(getComputedStyle(e).color).slice(0, 3)), b = light(back.slice(0, 3)), k = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); if (k < 4.5) out.push(`${name(e)}: contrast ${k.toFixed(1)}`)
+  }
+  if (document.documentElement.scrollWidth > innerWidth) out.push('the page is wider than the screen')
+  return [...new Set(out)]
+}, within)
+/** Waits for a screen of the menu. */
+export const at = (page, id) => page.waitForSelector(`.screen[data-at=${id}]:not([hidden])`, { timeout: 8000 })
+/** Waits until every picture on the screen has been taken, and says which of them show nothing. */
+export async function blanks(page) {
+  await page.waitForFunction(() => [...document.querySelectorAll('.screen canvas')].filter(c => c.checkVisibility()).every(c => c.width > 1) && [...document.querySelectorAll('.card img')].filter(i => i.checkVisibility()).every(i => i.complete), null, { timeout: 15000 })
+  return page.evaluate(() => [...document.querySelectorAll('.screen .card')].filter(c => c.checkVisibility()).filter(c => { const i = c.querySelector('img'), v = c.querySelector('canvas'); if (i) return !i.naturalWidth; const { data } = v.getContext('2d').getImageData(0, 0, v.width, v.height), hues = new Set(); for (let k = 0; k < data.length; k += 4004) hues.add(data[k] >> 4 << 8 | data[k + 1] >> 4 << 4 | data[k + 2] >> 4); return hues.size < 6 }).map(c => c.textContent))
+}

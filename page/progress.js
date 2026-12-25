@@ -11,7 +11,7 @@ const FACES = {
   frog: `<circle cx="-10" cy="-11" r="8" fill="#4fbf4a"/><circle cx="10" cy="-11" r="8" fill="#4fbf4a"/><ellipse cy="4" rx="19" ry="14" fill="#4fbf4a"/>${eyes(10, -12, 4)}<path d="M-10 8Q0 15 10 8" fill="none" stroke="#241a3a" stroke-width="3"/>`,
   pufferfish: `<path d="${Array.from({ length: 10 }, (_, i) => { const a = i * Math.PI / 5, p = (r, d) => `${(Math.cos(a + d) * r).toFixed(1)} ${(Math.sin(a + d) * r).toFixed(1)}`; return `M${p(13, -0.25)}L${p(23, 0)}L${p(13, 0.25)}Z` }).join('')}" fill="#e8821c"/><circle r="15" fill="#ffc936"/>${eyes(6, -3, 4)}<circle cy="7" r="3" fill="#241a3a"/>`,
 }
-const face = (name, me) => `<svg viewBox="-26 -26 52 52" ${me ? 'class="me"' : ''}><circle class="ring" r="25" fill="${me ? '#ffc93a' : '#fff4e2'}" stroke="#241a3a" stroke-width="3"/><g transform="scale(.8)">${FACES[name] ?? ''}</g></svg>`
+const face = (name, me) => `<svg viewBox="-26 -26 52 52" ${me ? 'class="me"' : ''}><circle class="ring" r="25" fill="${me ? '#ffd65a' : '#f6efdf'}" stroke="#16307f" stroke-width="3"/><g transform="scale(.8)">${FACES[name] ?? ''}</g></svg>`
 
 let box, marks = [], shown = null
 /** Draws the line for a race. Call it with nothing to put it away. */
@@ -21,7 +21,7 @@ export function progress(game) {
   const { race, me: ME, course: { level: { route, finish } } } = game
   if (shown !== race) {
     shown = race; let long = 0; for (let i = 1; i <= finish; i++) long += Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z); box.long = long
-    box.innerHTML = '<i class="done"></i><svg class="flag" viewBox="0 0 22 22"><path d="M2 22V1H20V12H2" fill="#fff" stroke="#241a3a" stroke-width="2"/><path d="M3 2H8V6H3ZM13 2H19V6H13ZM8 6H13V11H8Z" fill="#241a3a"/></svg>' + race.racers.map((_, i) => face(NAMES[i], i === ME)).join('')
+    box.innerHTML = '<i class="done"></i><svg class="flag" viewBox="0 0 22 22"><path d="M2 22V1H20V12H2" fill="#f6efdf" stroke="#16307f" stroke-width="2"/><path d="M3 2H8V6H3ZM13 2H19V6H13ZM8 6H13V11H8Z" fill="#16307f"/></svg>' + race.racers.map((_, i) => face(NAMES[i], i === ME)).join('')
     marks = [...box.querySelectorAll('svg:not(.flag)')]
   }
   const high = box.clientHeight, done = r => Math.min(1, Math.max(0, r.finish ? 1 : r.along / box.long)), list = race.racers.map((r, i) => ({ i, r, y: (1 - done(r)) * high })).sort((a, b) => a.y - b.y)
