@@ -1,6 +1,7 @@
-// `node test/balance.mjs LEVEL RACES`: how rivals do on a level, and where they fall.
+// `node test/balance.mjs LEVEL RACES`: how rivals do on a level, and where they fall. Long courses get fewer races, because worth.mjs runs hundreds more.
+import fs from 'node:fs'
 import { open } from './wasm.mjs'
-const [level = 'levels/pier.json', races = 100] = process.argv.slice(2)
+const [level = 'levels/pier.json', races = JSON.parse(fs.readFileSync(process.argv[2] ?? 'levels/pier.json')).route.length > 50 ? 50 : 100] = process.argv.slice(2)
 const { e, start } = await open('build/race.wasm', level)
 const HEAD = 11, RACER = 26, N = 4096, out = Number(e.blood_alloc(N * 4, 16)), TOTAL = 6, LIMIT = 18000
 const times = Array.from({ length: TOTAL }, () => []), falls = {}, fell = Array(TOTAL).fill(0), wins = Array(TOTAL).fill(0)
