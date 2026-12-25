@@ -1,4 +1,4 @@
-# Shove!
+# Shove
 
 An obstacle race for the browser. Run, jump and shove your way past rivals, and steal their gear.
 
@@ -12,6 +12,10 @@ An obstacle race for the browser. Run, jump and shove your way past rivals, and 
 | Shove | E, Shift or click | B or X |
 | Use what you carry | Q and F | LB and RB |
 | Back to the last save point | R | Y |
+| Pause | Esc or P | Start |
+| Menu | Tab, Enter, and Esc to go back | Left stick, A, and B to go back |
+
+**Race** on the first screen leads to the courses, then to what to bring. **Pause** has the way out, and **Settings** for sound, the camera, colours and scenery. Settings hold for every course. "As the course has it" hands colours and scenery back to each course.
 
 The line up the side of the screen shows how far everyone has got. A thick yellow ring marks whoever has your gear.
 
@@ -28,7 +32,7 @@ The rules are written in [Blood](https://github.com/anomalyco/blood) and compile
 
 ## Island trips
 
-Choose **Islands** on the menu, pick one of three islands and what to bring, then press **Set off**. You start on a jetty with an empty boat behind you.
+Choose **Islands**, pick one of three, then what to bring, and press **Set off**. You start on a jetty with an empty boat behind you.
 
 - Walk into loot to pick it up. You can carry three pieces, and any number of shells. With full hands, a stranger piece takes the place of your plainest.
 - The tide rises three times. The bar at the top left shows when, and a horn sounds 15 seconds before. The first two cover the low paths. The last covers the way home.
@@ -56,7 +60,7 @@ npx playwright install chromium   # only for the browser checks
 npm run online   # builds, then plays at http://127.0.0.1:4174
 ```
 
-Choose **Online**, then **Make a room**. Send the link or the 8-letter code to up to five friends. Rivals fill the empty places. Whoever made the room chooses the course and starts. If they leave, the next person takes over.
+Choose **With friends**, then **Get my link**. Send the link or the 8-letter code to up to five friends. Rivals fill the empty places. Whoever made the room picks the course and presses **Start the race**. If they leave, the next person takes over.
 
 To try it alone, open the link in a second window, and keep both in view. A browser stops drawing a hidden page, so a rival runs for it until you look again. A window keeps its place in the room when it is reloaded or loses the network for up to 2 minutes, and a rival runs for it meanwhile.
 
@@ -84,6 +88,9 @@ npm test        # every check, after a build
 | `server/` | The race server: the site, rooms, and everyone's wishes on one port |
 | `levels/` | Levels, as data |
 | `page/` | Drawing, camera, controls and sound |
+| `page/menu.js`, `page/style.css` | The screens of the menu, the way between them, and how everything looks |
+| `page/pad.js` | Reading a gamepad, and moving from button to button with it |
+| `page/art/` | The logo, stickers and course pictures. `brand/` draws all but the course pictures |
 | `page/net.js` | The page's side of an online race: guessing ahead, and going back when a guess was wrong |
 | `page/modes/` | One file for each way to play. `page/modes.js` lists them and says what one can do |
 | `page/editor/` | The course editor. `parts.js` lists every part, and `route.js` works out the way round |
@@ -94,11 +101,11 @@ npm test        # every check, after a build
 
 ## Making a course in the page
 
-Choose **Make**, then the button at the top. You start with a short course that already works, and it is saved on this device as you go.
+Choose **Make**, then **New course**. You start with a short course that already works, and it is saved on this device as you go. It is also under **Race**, with a picture of its own.
 
 - Pick a ready-made piece and press **Add to the end**, or tap where it goes. **Ground**, **Dangers** and **Extras** have single parts.
 - Tap anything to pick it. Then drag it, pull its yellow handles, or change its settings.
-- The purple line is the way rivals run. It works itself out. Pick the start, the finish or a save point, and pull the line to send them another way.
+- The blue line is the way rivals run. It works itself out. Pick the start, the finish or a save point, and pull the line to send them another way.
 - A red mark says what is wrong in plain words. Often a button beside it puts it right.
 - **Test** drops you in at the start, and **Test here** where you are looking. **Send rivals round**, under **Course**, runs eight races and shows where rivals fall or get stuck.
 - **Share or save** makes a link or a file. Nobody else can see a course until you send one. If a course is too big for a link, it says so, and you can send the file.
@@ -123,7 +130,7 @@ To add a part to the editor, add a row to `page/editor/parts.js`. To add a ready
 
 Add a file to `levels/` and build. It becomes a course on the menu, with scenery, and `npm test` checks that rivals can finish it. `#its-file-name` in the address opens it.
 
-A level has a `name`, a `sea` height, `blocks`, a `route`, and `finish`, the number of the route point that ends the race, counting from 0. Everything else is optional. Distances are metres, angles are radians, and a course usually runs towards smaller `z`.
+A level has a `name`, a `sea` height, `blocks`, a `route`, and `finish`, the number of the route point that ends the race, counting from 0. Everything else is optional. `about` is the line under its name on the menu, and `page/art/course-its-file-name.jpg` is its picture. Without one, the page takes a picture from above. Distances are metres, angles are radians, and a course usually runs towards smaller `z`.
 
 | Part | What it is |
 |---|---|
@@ -146,11 +153,21 @@ A level has a `name`, a `sea` height, `blocks`, a `route`, and `finish`, the num
 
 A course longer than 400 metres is a long one. Its rivals bunch up and go after thieves. `node test/worth.mjs levels/toys.json 60` prints what gear is worth on it, how often it changes hands, how close races end, and where people fall.
 
-`place` and `colours` pick the scenery the course opens with. Players can change both.
+`place` and `colours` pick the scenery the course opens with. Players can change both under **Settings**.
 
 ## Making a place
 
 Copy a file in `page/places/`, then list it in `page/world.js`. A place says how each part looks, and `around` fills in the backdrop. A place with `space` has no sea, `sea` gives a different one, and `fall` says what the page shows when someone falls. `top` and `ramp` give the ground its own look, and `shore` adds edges that the tide covers. `page/site.js` finds free space for it around any course, so a place MUST NOT use fixed positions near the track.
+
+## Changing the look
+
+`brand/draw.mjs` holds the animals as line drawings, and `brand/make.mjs` turns them into the logo, the icon and the stickers:
+
+```sh
+node brand/make.mjs   # writes page/art/*.svg
+```
+
+The colours are at the top of `page/style.css`, and MUST match the ones in `brand/make.mjs`. `docs/licences.md` lists what came from elsewhere.
 
 ## Rules to keep
 
@@ -166,4 +183,5 @@ Copy a file in `page/places/`, then list it in `page/world.js`. A place says how
 - Levels are untrusted. `Level.load` MUST check every number before a race uses it.
 - The page draws the level that `race_level` hands back, never the file itself, so it cannot show something the rules refused.
 - Everything drawn on or beside the track MUST match what the rules make solid. `node test/play.mjs match` checks this on every course in every place.
-- Pink and white stripes mean danger. Nothing else may use them.
+- Pink and white stripes mean danger. Nothing else may use them, and neither may the logo or the menu.
+- Every screen of the menu asks one question, and has a way back.
