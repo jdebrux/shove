@@ -150,6 +150,14 @@ export default {
     await page.click('[aria-label="Delete My course 2"]'); assert.ok(!(await names()).includes('My course 2')); await page.click('#d-back'); assert.ok((await names()).includes('My course 2')); await page.click('dialog >> text="My course 2"'); assert.deepEqual(await level(page), l, 'it came back whole')
     await page.reload(); await ready(page); await page.click('[data-mode=make]'); await page.click('#play'); assert.ok(await page.isHidden('#d-hint'), 'the first steps are shown once'); assert.deepEqual(wrong, [])
   },
+  /** The smaller buttons: starting a test part of the way round, racing rivals, half metres, and copying the link. */
+  async 'make-more'() {
+    const { page, wrong } = await make({ viewport: { width: 1280, height: 720 }, permissions: ['clipboard-read', 'clipboard-write'] }), l = await level(page), save = l.steps.findLast(s => s.kind === 'save'), racing = n => page.waitForFunction(n => shove.playing && shove.race.racers.length === n, n), back = async () => { await page.click('#menu'); await page.waitForSelector('#desk:not([hidden])') }
+    await see(page, save.x, save.z); await page.click('#d-here'); await racing(1); const me = await page.evaluate(() => ({ ...shove.race.racers[0] })); assert.ok(Math.hypot(me.x - save.x, me.z - save.z) < 8, `started at ${me.x}, ${me.z}`); await back()
+    await page.click('[data-tab=course]'); await page.click('#d-race'); await racing(6); await back()
+    await page.click('#d-step'); await page.evaluate(() => shove.mode.desk.pick(['spinners:0'])); await page.focus('#view'); await page.keyboard.press('ArrowRight'); assert.equal((await level(page)).spinners[0].x, l.spinners[0].x + 0.5)
+    await page.click('#d-share'); await page.click('#d-copy'); await page.waitForFunction(() => /^Copied/.test(document.querySelector('dialog [role=status]').textContent)); assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await page.inputValue('#d-link')); assert.deepEqual(wrong, [])
+  },
   /** With less motion, the view jumps and nothing drifts. */
   async 'make-calm'() {
     const { page, wrong } = await make({ reducedMotion: 'reduce' }), stage = () => page.evaluate(() => { const { eye, time } = shove.mode.desk.stage; return { ...eye, time } }), frames = n => page.evaluate(n => new Promise(done => { const f = () => n-- ? requestAnimationFrame(f) : done(); f() }), n)

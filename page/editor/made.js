@@ -113,6 +113,8 @@ export class Made {
 /** The level that starts a test at a spot: the way round, cut short so that it begins nearby. */
 export function from(level, spot) {
   const { route, finish } = level, near = nearestLeg(route, spot, finish); let k = near.leg
+  // The end of one leg is the start of the next, and racers need some way ahead of them.
+  if (Math.hypot(route[k + 1].x - near.x, route[k + 1].z - near.z) < 0.6 && k + 1 < finish) { k++; near.x = route[k].x; near.z = route[k].z }
   const firm = p => !!floorAt(level, p.x, p.z)
   // They stand a step behind it and a step to the side, so there has to be floor there too.
   const good = p => { const b = route[k + 1], l = Math.hypot(b.x - p.x, b.z - p.z); if (l < 0.6) return false; const dx = (b.x - p.x) / l, dz = (b.z - p.z) / l; return firm(p) && firm({ x: p.x - dz - dx * 1.6, z: p.z + dx - dz * 1.6 }) }
