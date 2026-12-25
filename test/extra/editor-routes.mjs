@@ -8,6 +8,7 @@ import { reach } from '../../page/editor/route.js'
 import { problems } from '../../page/editor/problems.js'
 import { SETS, empty, extended, setById, tail } from '../../page/editor/sets.js'
 import { bytesOf } from '../../page/editor/share.js'
+import { told, trial } from '../../page/editor/trial.js'
 
 const load = await rules(), CHAINS = +process.argv[2] || 24
 let n = +process.argv[3] || 5; const roll = () => (n = n * 48271 % 2147483647) / 2147483647
@@ -78,6 +79,13 @@ for (const [name, broken] of [['Fill the gap', gap], ['Make a way round', gate()
   fine(level, name); if (level.gates) assert.ok(held(level) > 3, `${name}: rivals go round the gate`)
 }
 assert.equal(planOf(gate()).detours.length, 0); assert.ok(stepsOf(gap).length === 2)
+
+// "Send rivals round" does its work in small turns, so that the page can draw in between, even on the longest course.
+const later = globalThis.setTimeout; let turns = 0; globalThis.setTimeout = (f, ...o) => { turns++; return later(f, ...o) }
+const far_off = load.bytes(bytesOf(routed(JSON.parse(fs.readFileSync('levels/station.json'))))), story = told(await new Promise(done => trial(far_off, done))); globalThis.setTimeout = later
+assert.ok(turns > 20, `the rivals went round in ${turns} turns`); assert.match(story.text, /^All 48 rivals got to the finish\. It takes them about \d+ (min|seconds)/)
+// Rivals who cannot get on are told apart from those who only fell.
+const walled = { ...join(['straight']), blocks: [...join(['straight']).blocks, { x0: -30, x1: 30, z0: -21, z1: -20, y: 9, look: 'Wall' }] }, shut = told(await new Promise(done => trial(load.bytes(bytesOf(walled)), done))); assert.equal(shut.good, false); assert.match(shut.text, /^Nobody got to the finish/); assert.match(shut.marks[0].text, /rivals got stuck here/)
 
 // A page can load and race levels all day.
 const { memory } = load.rules, level = join(['jump', 'gated', 'bar']), turn = () => { for (let i = 0; i < 1500; i++) load.bytes(bytesOf(level)).start({ seed: i, people: 1, total: 6 }).close() }
