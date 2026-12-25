@@ -7,3 +7,5 @@
 #progress .thief circle.ring{stroke:var(--yellow);stroke-width:5}
 @media(pointer:coarse){#progress svg:not(.flag):not(.me){width:21px;height:21px;margin:-10px 0 0 -10px}}
 @media(max-height:480px){#progress{height:calc(100vh - 200px);top:calc(max(14px,env(safe-area-inset-top)) + 78px)}}
+/* The result card needs the room. */
+body:has(#end:not([hidden])) #progress { visibility: hidden }

@@ -23,6 +23,7 @@ async function tour(course, spots, options) {
   }
   await page.evaluate(() => { const { race } = shove, me = race.racers[0], { long } = document.getElementById('progress'); for (let i = 0; i < 18000 && me.along < long - 8; i++) race.step() })
   await page.waitForSelector('#end:not([hidden])', { timeout: 60000 }); await page.waitForTimeout(300); await snap(name + '-end')
+  assert.equal(await page.locator('#progress').isVisible(), false, 'the line makes room for the result')
   const seconds = +/^([\d.]+) seconds/.exec(await page.textContent('#sum'))[1]; assert.ok(seconds > 80 && seconds < 200, `${seconds} s`)
   await page.click('#change'); assert.ok(await page.evaluate(() => document.getElementById('progress').hidden)); assert.deepEqual(wrong, [])
 }
