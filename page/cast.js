@@ -2,6 +2,9 @@
 import * as T from 'three'
 import { kit, glossy, M, PI } from './kit.js'
 
+/** In the order they line up. The player is the first. */
+export const NAMES = ['gull', 'crab', 'walrus', 'flamingo', 'frog', 'pufferfish']
+
 /** Builds the six racers. Each one's `userData` holds the joints that pose.js moves. */
 export function buildCast(q) {
   const k = kit(q), { n, root, put, group, ball, cyl, cone, caps, box, ring, turn, rod } = k

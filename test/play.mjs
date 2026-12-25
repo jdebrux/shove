@@ -14,11 +14,15 @@ const PHONE = { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile:
 
 async function open(options = { viewport: { width: 1280, height: 720 } }, at = '') {
   const page = await (await browser.newContext(options)).newPage(), wrong = []
+  // A test can set `seed` to choose which race is played.
+  await page.addInitScript(() => { const real = crypto.getRandomValues.bind(crypto); crypto.getRandomValues = a => { real(a); if (globalThis.seed) a[0] = globalThis.seed; return a } })
   page.on('pageerror', e => wrong.push(e.message)); page.on('console', m => ['error', 'warning'].includes(m.type()) && wrong.push(m.text().slice(0, 300)))
   await page.goto(url + at); await ready(page)
   return { page, wrong, snap: n => page.screenshot({ path: `${shots}/${n}.jpg`, type: 'jpeg', quality: 88 }), me: () => page.evaluate(() => ({ ...shove.race.racers[0], clock: shove.race.clock, countdown: shove.race.countdown, tick: shove.race.tick })) }
 }
 const ready = page => page.waitForFunction(() => !document.getElementById('play').disabled, null, { timeout: 15000 })
+// Rivals who stand still, so that nobody shoves the player while a check is pressing buttons.
+const alone = page => page.evaluate(() => shove.race.racers.forEach((r, i) => i && shove.race.auto(i, false)))
 const go = page => page.waitForFunction(() => shove.race.clock > 0, null, { timeout: 8000 })
 
 const checks = {
@@ -29,7 +33,7 @@ const checks = {
   },
   async keys() {
     const { page, wrong, snap, me } = await open()
-    await page.click('#play'); await page.keyboard.down('KeyW'); await page.waitForTimeout(500)
+    await page.click('#play'); await alone(page); await page.keyboard.down('KeyW'); await page.waitForTimeout(500)
     const still = await me(); assert.ok(still.countdown > 0 && still.clock === 0); assert.equal(await page.textContent('#big'), '3')
     await go(page); await page.waitForTimeout(700); const ran = await me(); assert.ok(ran.z < still.z - 3, 'W runs forward')
     await page.keyboard.press('Space'); await page.waitForFunction(() => !shove.race.racers[0].on); await page.waitForTimeout(150); await snap('jump')
@@ -50,7 +54,7 @@ const checks = {
     const { page, wrong, snap } = await open(), now = () => page.evaluate(() => ({ ...shove.pick, name: shove.course.level.name, hash: location.hash, racing: document.getElementById('intro').hidden })), names = await page.$$eval('#courses button', b => b.map(x => x.textContent))
     assert.ok(names.length > 1); assert.equal((await now()).name, names[0])
     await page.click('[data-course=switchback]'); await page.waitForFunction(() => shove.pick.course === 'switchback'); await page.waitForTimeout(300); await snap('menu')
-    assert.deepEqual(await now(), { course: 'switchback', place: 'city', scheme: 'night', name: 'Switchback', hash: '#switchback', racing: false }, 'a course brings its own place and colours')
+    assert.deepEqual(await now(), { course: 'switchback', place: 'city', scheme: 'night', gear: 1, name: 'Switchback', hash: '#switchback', racing: false }, 'a course brings its own place and colours')
     await page.click('#play'); assert.ok((await now()).racing); await page.keyboard.press('Escape'); assert.ok(!(await now()).racing, 'Esc goes back to the menu')
     await page.click('#play'); await page.keyboard.press('KeyP'); await page.click('#menu'); assert.ok(!(await now()).racing); assert.equal(await page.evaluate(() => shove.paused), false, 'leaving a frozen race thaws it')
     await page.goto(url + '?again'); await ready(page); assert.equal((await now()).course, 'switchback', 'the last course is remembered')
@@ -69,9 +73,43 @@ const checks = {
     }
     await page.waitForSelector('#end:not([hidden])', { timeout: 45000 }); await page.click('#change'); assert.ok(await page.isVisible('#intro')); assert.deepEqual(wrong, [])
   },
+  /** Each piece of gear, used with the keyboard at a moment when it has something to do. */
+  async gear() {
+    await Promise.all([['1', 'Plank', 'Lay it', 1], ['2', 'Grapple', 'Swing up', 2]].map(async ([gear, name, does, kind]) => {
+      const { page, wrong, snap } = await open(); await page.click(`[data-gear="${gear}"]`); await page.click('#play')
+      await page.waitForFunction(n => document.querySelector('#g-left b').textContent === n, name, { timeout: 4000 }); assert.equal(await page.textContent('#g-right b'), 'Empty')
+      // Drives there at full speed and stops everyone. The spot MUST stay usable, so one that a hazard reaches, or that they skid past, will not do.
+      const found = await page.evaluate(kind => {
+        for (let n = 0; n < 40; n++) {
+          const { race } = shove, me = race.racers[0], can = () => race.hint(0)[0].kind === kind && me.on && me.gear[0] && me.stun <= 0
+          while (race.countdown > 0) race.step()
+          for (let i = 0; i < 3000 && !me.finish; i++) {
+            race.auto(0, true); race.step(); if (!can()) continue
+            race.racers.forEach((r, i) => { race.auto(i, false); race.wish(i, 0, 0, {}) }); for (let i = 0; i < 60; i++) race.step()
+            let still = 0; while (still < 240 && can()) { race.step(); still++ }
+            if (still === 240) return true
+          }
+          shove.start()
+        }
+      }, kind)
+      assert.ok(found, name); await page.waitForFunction(d => document.querySelector('#g-left small').textContent === d, does, { timeout: 2000 }); await page.waitForTimeout(500); await snap('gear-' + name.toLowerCase())
+      await page.keyboard.press('KeyQ')
+      if (kind === 1) { await page.waitForFunction(() => shove.race.planks.some(p => p.who === 0) && document.querySelector('#g-left small').textContent === 'Pull it up', null, { timeout: 2000 }); await page.keyboard.press('KeyQ'); await page.waitForFunction(() => !shove.race.planks.some(p => p.who === 0), null, { timeout: 2000 }) }
+      else { await page.waitForFunction(() => shove.race.racers[0].rope, null, { timeout: 2000 }); await page.waitForTimeout(150); await snap('gear-swing') }
+      await page.goto(url + '?again'); await ready(page); assert.equal(await page.getAttribute(`[data-gear="${gear}"]`, 'aria-pressed'), 'true', 'the choice is remembered'); assert.deepEqual(wrong, [])
+    }))
+  },
+  /** Finds a race where the player is robbed early on, then plays that race. */
+  async theft() {
+    const { page, wrong, snap } = await open()
+    const seed = await page.evaluate(() => { let best = [9e9, 0]; for (let seed = 1; seed <= 150; seed++) { const race = shove.course.start({ seed, people: 1, total: 6 }); race.equip(0, 1); race.auto(0, true); for (let i = 0; i < 900; i++) { race.step(); if (race.events.some(e => e.cue === 13 && e.who !== 0 && e.force === 0)) { if (i < best[0]) best = [i, seed]; break } } race.close() } return best[1] })
+    assert.ok(seed); await page.evaluate(s => { globalThis.seed = s }, seed); await page.click('#play'); await page.evaluate(() => shove.race.auto(0, true))
+    await page.waitForFunction(() => /^The \w+ has your plank/.test(document.getElementById('news').textContent), null, { timeout: 20000 }); await snap('theft')
+    assert.ok(await page.evaluate(() => shove.race.racers.some((r, i) => i && r.gear.some((g, n) => g === 1 && r.owner[n] === 0)))); assert.equal(await page.textContent('#g-left b'), 'Empty'); assert.deepEqual(wrong, [])
+  },
   async phone() {
     const { page, wrong, snap, me } = await open(PHONE), cdp = await page.context().newCDPSession(page), touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
-    await snap('phone-intro'); await page.tap('#play'); await go(page); const a = await me()
+    await snap('phone-intro'); await page.tap('#play'); await alone(page); await go(page); const a = await me()
     await touch('touchStart', { x: 100, y: 600, id: 1 }); await touch('touchMove', { x: 100, y: 540, id: 1 }); await page.waitForTimeout(700)
     await touch('touchStart', { x: 100, y: 540, id: 1 }, { x: 330, y: 700, id: 2 }); await page.waitForFunction(() => !shove.race.racers[0].on, null, { timeout: 1500 }); await snap('phone')
     await touch('touchEnd'); assert.ok((await me()).z < a.z - 3, 'the stick runs forward'); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); assert.deepEqual(wrong, [])
@@ -79,13 +117,15 @@ const checks = {
   /** Every button MUST be whole and on top, on small screens held either way. */
   async layout() {
     await Promise.all([[360, 640], [390, 844], [667, 375], [844, 390], [820, 1180]].map(async ([width, height]) => {
-      const { page } = await open({ ...PHONE, viewport: { width, height } }), hidden = () => page.$$eval('button, summary', all => all.filter(b => b.checkVisibility()).filter(b => {
+      const { page } = await open({ ...PHONE, viewport: { width, height } }), hidden = () => page.$$eval('button, summary, #news:not(:empty)', all => all.filter(b => b.checkVisibility()).filter(b => {
         const r = b.getBoundingClientRect(); if (!r.width) return false
-        return b.scrollWidth > b.clientWidth + 1 || [[0.12, 0.5], [0.88, 0.5], [0.5, 0.12], [0.5, 0.88]].some(([x, y]) => { const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y); return !top || top !== b && !b.contains(top) })
+        return b.scrollWidth > b.clientWidth + 1 || [[0.12, 0.5], [0.88, 0.5], [0.5, 0.12], [0.5, 0.88]].some(([x, y]) => { const top = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y); return !top || top !== b && !b.contains(top) && !(b.id === 'news' && top.id === 'view') })
       }).map(b => b.textContent))
       assert.deepEqual(await hidden(), [], `menu at ${width}x${height}`)
-      await page.tap('#play'); await go(page); assert.deepEqual(await hidden(), [], `race at ${width}x${height}`)
-      await page.evaluate(() => { document.getElementById('end').hidden = false }); assert.deepEqual(await hidden(), [], `result at ${width}x${height}`); await page.close()
+      await page.tap('#play'); await go(page); await page.evaluate(() => document.getElementById('news').textContent = 'The pufferfish has your grapple. Shove them to get it back!'); assert.deepEqual(await hidden(), [], `race at ${width}x${height}`)
+      // Runs on to just before the finish, then crosses it in the ordinary way.
+      await page.evaluate(() => { const { race, course: { level: { route, finish } } } = shove, me = race.racers[0]; let long = -5; for (let i = 1; i <= finish; i++) long += Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z); race.auto(0, true); for (let i = 0; i < 5400 && me.along < long; i++) race.step() })
+      await page.waitForSelector('#end:not([hidden])', { timeout: 20000 }); assert.deepEqual(await hidden(), [], `result at ${width}x${height}`); await page.close()
     }))
   },
   async remember() {

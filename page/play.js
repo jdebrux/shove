@@ -5,7 +5,8 @@ import { Chase } from './camera.js'
 import { Screen } from './draw.js'
 import { Controls } from './controls.js'
 import { sound } from './sound.js'
-import { buildCast } from './cast.js'
+import { buildCast, NAMES } from './cast.js'
+import { buildGear, GEAR } from './gear.js'
 import { M, kit } from './kit.js'
 import { buildWorld, PLACES } from './world.js'
 import { SCHEMES, applyScheme } from './looks.js'
@@ -18,14 +19,14 @@ const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 const screen = new Screen($('view')), chase = new Chase(), poses = Array.from({ length: RACERS }, (_, n) => new Pose(n))
 let race, playing = false, paused = false, time = 0, bank = 0, last = 0
 
-const cast = buildCast(detail); screen.scene.add(cast.root)
+const cast = buildCast(detail), gear = buildGear(detail, cast); screen.scene.add(cast.root, gear.root)
 
 // The course, the place it is set in, and the colours are all chosen separately.
-const courses = new Map(), worlds = new Map(), pick = { course: '', place: '', scheme: '' }
+const courses = new Map(), worlds = new Map(), pick = { course: '', place: '', scheme: '', gear: 1 }
 let load, course, view, trips = 0
 /** Colours and place fall back to the first of each, because a level can name ones this page does not have. */
 function choose(next) {
-  Object.assign(pick, next)
+  Object.assign(pick, next); if (!GEAR[pick.gear]) pick.gear = 1
   if (!PLACES.some(p => p.id === pick.place)) pick.place = PLACES[0].id
   const scheme = SCHEMES.find(s => s.id === pick.scheme) || SCHEMES[0]; pick.scheme = scheme.id
   const key = pick.course + '/' + pick.place; view = worlds.get(key) ?? buildWorld(detail, course.level, pick.place)
@@ -33,7 +34,8 @@ function choose(next) {
   worlds.delete(key); worlds.set(key, view); screen.scene.add(view.root)
   for (const [k, w] of worlds) { w.root.visible = w === view; if (worlds.size > 4 && w !== view) { w.dispose(); worlds.delete(k) } }
   chase.lens.far = view.reach; chase.sea = course.level.sea; applyScheme(scheme)
-  for (const k of ['course', 'place', 'scheme']) document.querySelectorAll(`[data-${k}]`).forEach(b => b.setAttribute('aria-pressed', b.dataset[k] === pick[k]))
+  for (const k of ['course', 'place', 'scheme', 'gear']) document.querySelectorAll(`[data-${k}]`).forEach(b => b.setAttribute('aria-pressed', b.dataset[k] === String(pick[k])))
+  $('about').textContent = GEAR[pick.gear].about
   try { localStorage.pierPick = JSON.stringify(pick) } catch {}
 }
 const visit = id => choose({ place: id, scheme: PLACES.find(p => p.id === id).scheme })
@@ -65,36 +67,67 @@ function hear({ cue, who, x, y, z, force }) {
   if (cue === CUE.JUMPED) { puff(x, y + 0.1, z, 3, 1.4, 0.7); if (mine) sound.play('jump') }
   if (cue === CUE.LANDED) { poses[who].squash = force; if (force > 0.4) { puff(x, y + 0.1, z, 4, 1.8, 0.8); if (mine) sound.play('land') } }
   if (cue === CUE.SPLASHED) { puff(x, course.level.sea - 0.2, z, 9, 6, 1.6); if (near) sound.play('splash') }
-  if (cue === CUE.KNOCKED) { puff(x, y + 1, z, 5, 3, 1); if (near) sound.play('hit') }
+  if (cue === CUE.KNOCKED) { puff(x, y + 1, z, 5, 3, 0.8); if (near) sound.play('hit') }
   if (cue === CUE.SWUNG && mine) sound.play('swing')
   if (cue === CUE.SAVED && mine) sound.play('save')
   if (cue === CUE.FINISHED && mine && playing) finish(me)
+  if (cue >= CUE.LAID && playing) hearGear(cue, who, force, near)
+}
+
+// Gear, in words. `brought` is the kind each racer came with, which is enough to name any piece.
+let brought = [], newsFor = 0
+const the = i => `the ${NAMES[i]}`, The = i => `The ${NAMES[i]}`, thing = i => GEAR[brought[i]].name.toLowerCase()
+function tell(text, mood = '', seconds = 2.6) { $('news').textContent = text; $('news').className = mood; newsFor = seconds }
+function hearGear(cue, who, other, near) {
+  if (race.racers[ME].finish) return
+  const mine = who === ME
+  if (near && cue === CUE.LAID) sound.play('lay')
+  if (near && cue === CUE.PULLED) sound.play('pull')
+  if (near && (cue === CUE.HOOKED || cue === CUE.YANKED)) sound.play('hook')
+  if (cue === CUE.YANKED && other === ME) tell(`${The(who)} hauled you back!`, 'bad')
+  if (cue === CUE.DROPPED && mine) { sound.play('lost'); tell(other === ME ? `You dropped your ${thing(ME)}!` : `You dropped ${the(other)}’s ${thing(other)}!`, 'bad') }
+  if (cue === CUE.TOOK && mine) { sound.play('took'); tell(other === ME ? `You got your ${thing(ME)} back!` : `You have ${the(other)}’s ${thing(other)}!`, 'good') }
+  if (cue === CUE.TOOK && !mine && other === ME) { sound.play('lost'); tell(`${The(who)} has your ${thing(ME)}. Shove them to get it back!`, 'bad', 4) }
+  if (cue === CUE.HOME && mine) { sound.play('took'); tell(`Your ${thing(ME)} came back.`, 'good') }
+  if (cue === CUE.NOPE && mine) sound.play('nope')
+}
+
+/** Shows what each slot holds and what it would do right now. */
+function showGear(me, hint) {
+  const DOES = ['', 'Lay it', 'Swing up', 'Haul them back']
+  for (const [n, id] of [[0, 'g-left'], [1, 'g-right']]) {
+    const kind = me.gear[n] || (me.down[n] ? 1 : 0), rest = kind === 2 && me.tired > 0.3, now = !kind ? 'empty' : me.down[n] ? 'down' : hint[n].kind ? 'ready' : 'held'
+    const does = !kind ? 'Shove to steal' : me.down[n] ? 'Pull it up' : rest ? 'Winding in' : DOES[hint[n].kind] || (me.owner[n] === ME ? 'Yours' : `${NAMES[me.owner[n]][0].toUpperCase()}${NAMES[me.owner[n]].slice(1)}’s`), b = $(id), text = [kind, now, does].join()
+    if (b.dataset.text !== text) { b.dataset.text = text; b.dataset.now = now; b.children[1].textContent = kind ? GEAR[kind].name : 'Empty'; b.children[2].textContent = does }
+    b.children[3].style.transform = `scaleX(${rest ? 1 - me.tired / 4 : 0})`
+  }
 }
 
 // Race flow.
 function begin(people) {
   race?.close()
   race = course.start({ seed: seed(), people, total: RACERS })
-  const me = race.racers[ME]; chase.cut(me.face, me.y); bank = 0
+  if (people) race.equip(ME, pick.gear)
+  const me = race.racers[ME]; chase.cut(me.face, me.y); bank = 0; brought = race.racers.map(r => r.gear[0]); tell('')
 }
 /** Back to the title, with rivals racing each other behind it. */
 function demo() {
   playing = false; if (paused) pause(); begin(0); while (race.countdown > 0) race.step()
-  $('intro').hidden = false; $('end').hidden = $('hud').hidden = $('pause').hidden = $('menu').hidden = true; $('big').textContent = ''
+  $('intro').hidden = false; $('end').hidden = $('hud').hidden = $('gear').hidden = $('pause').hidden = $('menu').hidden = true; $('big').textContent = ''
 }
 function start() {
   sound.wake(); if (paused) pause(); begin(1); playing = true
-  $('intro').hidden = $('end').hidden = true; $('hud').hidden = $('pause').hidden = $('menu').hidden = false; $('view').focus()
+  $('intro').hidden = $('end').hidden = true; $('hud').hidden = $('gear').hidden = $('pause').hidden = $('menu').hidden = false; $('view').focus()
 }
 function pause() { if (!playing && !paused) return; paused = !paused; $('pause').textContent = paused ? 'Play on' : 'Freeze'; $('pause').setAttribute('aria-pressed', paused) }
 const order = () => [...race.racers].sort((a, b) => (a.finish || 1e6) - (b.finish || 1e6) || b.along - a.along)
 function finish(me) {
-  $('end').hidden = false; $('place').textContent = `You came ${place(order().indexOf(me) + 1)}`
-  $('sum').textContent = `${me.finish.toFixed(1)} seconds, ${plural(me.falls, 'fall', 'falls')}, ${plural(me.shoves, 'shove', 'shoves')} landed`
+  tell(''); $('end').hidden = false; $('gear').hidden = true; $('place').textContent = `You came ${place(order().indexOf(me) + 1)}`
+  $('sum').textContent = `${me.finish.toFixed(1)} seconds, ${plural(me.falls, 'fall', 'falls')}, ${plural(me.shoves, 'shove', 'shoves')} landed, ${plural(me.steals, 'thing', 'things')} stolen`
 }
 
 const controls = new Controls($('view'), {
-  stick: $('stick'), buttons: { jump: $('t-jump'), shove: $('t-shove') }, playing: () => playing, look: d => chase.spin += d,
+  stick: $('stick'), buttons: { jump: $('t-jump'), shove: $('t-shove'), left: $('g-left'), right: $('g-right') }, playing: () => playing, look: d => chase.spin += d,
   key(code) {
     const n = /^Digit([1-5])$/.exec(code)
     if (n) choose({ scheme: SCHEMES[n[1] - 1].id })
@@ -110,7 +143,7 @@ const controls = new Controls($('view'), {
 function step() {
   const was = Math.ceil(race.countdown)
   if (playing) { const w = controls.direction(chase.heading); race.wish(ME, w.x, w.z, controls.presses()) }
-  race.step(); race.events.forEach(hear)
+  gear.remember(race); race.step(); race.events.forEach(hear)
   const left = Math.ceil(race.countdown)
   if (left !== was) sound.play(left ? 'tick' : 'go')
 }
@@ -125,8 +158,10 @@ function draw(t) {
     // A rival right in front of the camera would hide everything else.
     if (i !== ME && g.position.distanceTo(chase.lens.position) < 2.4) g.visible = false
   })
-  puffs.forEach((p, i) => { const o = dust[i]; o.visible = p.left > 0; if (o.visible) { o.position.set(p.x, p.y, p.z); o.scale.setScalar(Math.max(0.01, p.size * Math.sin(p.left * Math.PI * 0.85 + 0.3))) } })
-  const me = poses[ME].at
+  // Puffs shrink near the lens, so a scuffle never hides who took what.
+  puffs.forEach((p, i) => { const o = dust[i]; o.visible = p.left > 0; if (o.visible) { o.position.set(p.x, p.y, p.z); o.scale.setScalar(Math.max(0.01, p.size * Math.sin(p.left * Math.PI * 0.85 + 0.3) * Math.min(1, Math.max(0, (o.position.distanceTo(chase.lens.position) - 2.5) / 4)))) } })
+  const me = poses[ME].at, hint = playing && !race.racers[ME].finish ? race.hint(ME) : null
+  gear.draw(race, poses, chase.lens, hint, ME, time, t); if (hint) showGear(race.racers[ME], hint)
   screen.draw(chase.lens, me.x + Math.sin(chase.yaw) * 15, me.z + Math.cos(chase.yaw) * 15, playing && me, time)
 }
 
@@ -146,6 +181,7 @@ function frame(now) {
     if (!playing && race.racers.every(r => r.finish)) demo()
     const t = bank / TICK, me = race.racers[ME]
     race.racers.forEach((r, i) => poses[i].advance(r, t, dt, time))
+    if (newsFor > 0 && (newsFor -= dt) <= 0) tell('')
     movePuffs(dt); chase.follow(me, poses[ME], race, dt, controls.drag)
     if (playing) banner(me)
   }
@@ -165,13 +201,14 @@ $('pause').onclick = () => { pause(); $('view').focus() }
 $('menu').onclick = $('change').onclick = demo
 const buttons = (id, k, list, go) => $(id).replaceChildren(...list.map(l => { const b = document.createElement('button'); b.dataset[k] = l.id; b.textContent = l.name; b.onclick = () => go(l.id); return b }))
 buttons('places', 'place', PLACES, id => { visit(id); $('view').focus() }); buttons('schemes', 'scheme', SCHEMES, id => { choose({ scheme: id }); $('view').focus() })
+buttons('bring', 'gear', [1, 2].map(id => ({ id, name: GEAR[id].name })), id => choose({ gear: id }))
 
 const [rules, list] = await Promise.all([loadRules('race.wasm'), fetch('levels.json').then(r => r.json())])
 load = rules; buttons('courses', 'course', list, id => travel(id))
 let saved = {}
 try { saved = JSON.parse(localStorage.pierPick || '{}') } catch {}
 const known = id => list.some(l => l.id === id), linked = decodeURIComponent(location.hash.slice(1)), first = known(linked) ? linked : known(saved.course) ? saved.course : list[0].id
-await travel(first, saved.course === first ? { place: saved.place, scheme: saved.scheme } : {})
+await travel(first, { gear: saved.gear, ...(saved.course === first && { place: saved.place, scheme: saved.scheme }) })
 addEventListener('hashchange', () => { const id = decodeURIComponent(location.hash.slice(1)); if (known(id) && id !== pick.course) travel(id) })
 showSettings(); screen.resize(chase.lens); addEventListener('resize', () => screen.resize(chase.lens))
 requestAnimationFrame(t => { last = t; frame(t); $('load').remove(); $('play').disabled = false })

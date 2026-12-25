@@ -8,6 +8,9 @@ const SIZE = 1.06
 const SHOVE = [0.86, 0.7, 0, 0, 0, -2.1, -0.08, -0.1, -2.1, 0.08, -0.1, -1, 0.9, 0.7, 0.35]
 const RISE = [0.92, 0.4, 0, 0, 0, -2.5, -0.5, -0.5, 0.6, 0.9, -0.7, -1.6, 1.7, 0.1, 1.1]
 const FALL = [0.92, 0.15, 0, 0, 0, -1.4, -1.3, -0.3, -1.4, 1.3, -0.3, -0.9, 0.8, -0.3, 0.5]
+// Hanging from a rope, and holding one that has caught somebody.
+const HANG = [0.92, 0.1, 0, 0, -0.3, -2.9, 0.12, -0.1, -2.9, -0.12, -0.1, 0.5, 0.6, -0.1, 0.9]
+const HAUL = [0.8, -0.25, 0.2, 0, 0, -1.7, 0.1, -0.5, -1.5, -0.1, -0.9, -0.9, 0.7, 0.5, 0.4]
 const flail = time => { const f = Math.sin(time * 26) * 0.5; return [0.92, -0.35, 0, 0, 0, f - 1, -1.7, -0.4, -f - 1, 1.7, -0.4, -1.1 + f, 0.7, -0.7 - f, 0.9] }
 const run = (phase, k) => {
   const s = Math.sin(phase), c = Math.cos(phase), arm = -0.35 - 1.05 * k, knee = c => 0.12 + k * (0.2 + 1.15 * Math.max(0, c))
@@ -25,7 +28,7 @@ export class Pose {
     this.tilt += (clamp(turned * 0.075 * k, -0.5, 0.5) - this.tilt) * ease(9, dt)
     this.phase += speed * dt * 1.75
     this.squash = Math.max(0, this.squash - dt * 4)
-    const goal = r.stun > 0 ? flail(time) : r.swing > 0 ? SHOVE : !r.on ? (r.vy > 0 ? RISE : FALL) : run(this.phase, k)
+    const goal = r.stun > 0 ? flail(time) : r.rope ? (r.on ? HAUL : HANG) : r.swing > 0 ? SHOVE : !r.on ? (r.vy > 0 ? RISE : FALL) : run(this.phase, k)
     const pull = ease(r.on && r.stun <= 0 ? 24 : 16, dt)
     this.joints = this.joints.map((v, i) => v + (goal[i] - v) * pull)
     this.pitch += ((r.stun > 0 ? -0.85 : r.on ? 0 : clamp(-r.vy * 0.022, -0.3, 0.3)) - this.pitch) * ease(12, dt)

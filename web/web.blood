@@ -10,7 +10,7 @@ pub fn race_open(level: [u8], seed: u32, people: u32, total: u32) -> u64 {
 @export("race_close")
 pub fn race_close(handle: u64) { let _ = std.hot.try_box_take<rules.World>(handle) }
 
-/// Says what a person wants to do. The bits of `press` are jump, shove and back.
+/// Says what a person wants to do. The bits of `press` are jump, shove, back, and the gear in the left and right slots.
 @export("race_wish")
 pub fn race_wish(handle: u64, who: u32, x: f32, z: f32, press: u32) {
     let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return }
@@ -18,7 +18,7 @@ pub fn race_wish(handle: u64, who: u32, x: f32, z: f32, press: u32) {
     if who.to_u64() >= w.racers.len() || !std.f32.is_finite(x) || !std.f32.is_finite(z) { return }
     let long = std.f32.max(1.0, std.f32.hypot(x, z))
     let old = w.racers[who.to_u64()].wish
-    w.racers[who.to_u64()].wish = rules.Wish { x: x / long, z: z / long, jump: old.jump || press & 1 != 0, shove: old.shove || press & 2 != 0, back: old.back || press & 4 != 0 }
+    w.racers[who.to_u64()].wish = rules.Wish { x: x / long, z: z / long, jump: old.jump || press & 1 != 0, shove: old.shove || press & 2 != 0, back: old.back || press & 4 != 0, left: old.left || press & 8 != 0, right: old.right || press & 16 != 0 }
 }
 
 /// Lets a rival's brain drive a person's racer, or gives it back.
@@ -27,6 +27,14 @@ pub fn race_auto(handle: u64, who: u32, on: u32) {
     let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return }
     defer { std.hot.box_put<rules.World>(handle, move w) }
     if who.to_u64() < w.racers.len() { w.racers[who.to_u64()].rival = on != 0 }
+}
+
+/// Chooses what a person brings: 1 is a plank, 2 is a grapple. It MUST be called before the countdown ends.
+@export("race_equip")
+pub fn race_equip(handle: u64, who: u32, gear: u32) {
+    let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return }
+    defer { std.hot.box_put<rules.World>(handle, move w) }
+    w.equip(who.to_u64(), if gear == 2 { rules.Gear.Grapple } else { rules.Gear.Plank })
 }
 
 @export("race_step")
@@ -64,20 +72,47 @@ pub fn race_print(handle: u64) -> u32 {
 
 priv fn put(mut out: [f32], mut at: u64, v: f32) { if at < out.len() { out[at] = v }; at += 1 }
 priv fn flag(b: bool) -> f32 { if b { 1.0 } else { 0.0 } }
+priv fn kind(g: rules.Gear) -> f32 { match g { rules.Gear.None => 0.0, rules.Gear.Plank => 1.0, rules.Gear.Grapple => 2.0 } }
 
-/// Writes the race as numbers: a header, racers, rafts, spinners, rollers, then this tick's events.
+/// Writes what each of a racer's two slots would do now, as 7 numbers each: a kind, then two spots.
+/// 0 is nothing, 1 is a plank from the first spot to the second, 2 is a hook at the first spot, and 3 is a racer there.
+@export("race_hint")
+pub fn race_hint(handle: u64, who: u32, mut out: [f32]) {
+    let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return }
+    defer { std.hot.box_put<rules.World>(handle, move w) }
+    if who.to_u64() >= w.racers.len() || out.len() < 14 { return }
+    for i in 0..14 { out[i] = 0.0 }
+    let r = w.racers[who.to_u64()]
+    if r.stun > 0.0 || r.out > 0.0 || r.line > 0.0 { return }
+    for n in 0..2 {
+        let at: u64 = n * 7
+        if r.pack[n].gear == rules.Gear.Plank && !r.pack[n].down {
+            if w.span(r) is .Some(p) { for v in [1.0f32, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1] { put(mut out, mut at, v) } }
+        }
+        if r.pack[n].gear == rules.Gear.Grapple && r.tired <= 0.0 {
+            if w.aim(who.to_u64()) is .Some(a) { for v in [if a.hook { 2.0f32 } else { 3.0 }, a.x, a.y, a.z] { put(mut out, mut at, v) } }
+        }
+    }
+}
+
+/// Writes the race as numbers: a header, racers, rafts, spinners, rollers, loose gear, planks, then this tick's events.
 @export("race_read")
 pub fn race_read(handle: u64, mut out: [f32]) -> u32 {
     let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return 0 }
     defer { std.hot.box_put<rules.World>(handle, move w) }
     let at: u64 = 0
-    for v in [w.tick, w.clock, w.countdown, w.racers.len().to_u32(), w.raft_d.len().to_u32(), w.spin.len().to_u32(), w.roll_d.len().to_u32(), w.events.len().to_u32()] { put(mut out, mut at, v.to_f32()) }
+    for v in [w.tick, w.clock, w.countdown, w.racers.len().to_u32(), w.raft_d.len().to_u32(), w.spin.len().to_u32(), w.roll_d.len().to_u32(), w.loose.len().to_u32(), w.planks.len().to_u32(), w.events.len().to_u32()] { put(mut out, mut at, v.to_f32()) }
     for r in w.racers {
-        for v in [r.x, r.y, r.z, r.vx, r.vy, r.vz, r.face, flag(r.on), r.stun, r.safe, r.out, r.swing, r.along, r.finish.to_f32() * rules.DT, r.falls.to_f32(), r.shoves.to_f32()] { put(mut out, mut at, v) }
+        for v in [r.x, r.y, r.z, r.vx, r.vy, r.vz, r.face, flag(r.on), r.stun, r.safe, r.out, r.swing, r.along, r.finish.to_f32() * rules.DT, r.falls.to_f32(), r.shoves.to_f32(), r.steals.to_f32(), r.tired] { put(mut out, mut at, v) }
+        for s in r.pack { put(mut out, mut at, kind(s.gear) + (if s.down { 10.0 } else { 0.0 })); put(mut out, mut at, s.owner.to_f32()) }
+        let (rope, x, y, z) = if r.line > 0.0 { let h = w.level.hooks[r.hook.to_u64()]; (1.0f32, h.x, h.y, h.z) } else if r.cast > 0.0 { let o = w.racers[r.prey.to_u64()]; (1.0f32, o.x, o.y + 1.0, o.z) } else { (0.0f32, 0.0f32, 0.0f32, 0.0f32) }
+        for v in [rope, x, y, z] { put(mut out, mut at, v) }
     }
     for v in w.raft_d { put(mut out, mut at, v) }
     for v in w.spin { put(mut out, mut at, v) }
     for v in w.roll_d { put(mut out, mut at, v) }
+    for g in w.loose { for v in [if g.gone { 0.0 } else { kind(g.gear) }, g.owner.to_f32(), g.x, g.y, g.z] { put(mut out, mut at, v) } }
+    for p in w.planks { for v in [p.who.to_f32(), p.left, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1] { put(mut out, mut at, v) } }
     for e in w.events { for v in [e.cue.to_f32(), e.who.to_f32(), e.x, e.y, e.z, e.force] { put(mut out, mut at, v) } }
     at.to_u32()
 }

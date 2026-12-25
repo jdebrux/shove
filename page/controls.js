@@ -1,6 +1,6 @@
 // Turns keys, touch and gamepads into one wish: a direction, and buttons pressed since last asked.
 const MOVE = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' }
-const PRESS = { Space: 'jump', KeyE: 'shove', KeyJ: 'shove', ShiftLeft: 'shove', ShiftRight: 'shove', KeyR: 'back' }
+const PRESS = { Space: 'jump', KeyE: 'shove', KeyJ: 'shove', ShiftLeft: 'shove', ShiftRight: 'shove', KeyR: 'back', KeyQ: 'left', KeyF: 'right' }
 const dead = v => Math.abs(v) < 0.18 ? 0 : v
 
 export class Controls {
@@ -49,6 +49,8 @@ export class Controls {
       if (fresh(0)) this.press.jump = true
       if (fresh(1) || fresh(2)) this.press.shove = true
       if (fresh(3)) this.press.back = true
+      if (fresh(4)) this.press.left = true
+      if (fresh(5)) this.press.right = true
       this.pad = down
     }
     const d = Math.max(1, Math.hypot(x, y)), fx = Math.sin(heading), fz = Math.cos(heading)

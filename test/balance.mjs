@@ -2,7 +2,7 @@
 import { open } from './wasm.mjs'
 const [level = 'levels/pier.json', races = 100] = process.argv.slice(2)
 const { e, start } = await open('build/race.wasm', level)
-const N = 4096, out = Number(e.blood_alloc(N * 4, 16)), TOTAL = 6
+const HEAD = 10, RACER = 26, N = 4096, out = Number(e.blood_alloc(N * 4, 16)), TOTAL = 6
 const times = Array.from({ length: TOTAL }, () => []), falls = {}, fell = Array(TOTAL).fill(0), wins = Array(TOTAL).fill(0)
 let lost = 0
 for (let s = 1; s <= +races; s++) {
@@ -11,12 +11,12 @@ for (let s = 1; s <= +races; s++) {
   for (let i = 0; i < 5400; i++) {
     e.race_step(h)
     const n = e.race_read(h, out, N); v = new Float32Array(e.memory.buffer, out, n)
-    const [, , , racers, rafts, spins, rolls, events] = v
-    for (let k = 0, at = 8 + racers * 16 + rafts + spins + rolls; k < events; k++, at += 6)
+    const [, , , racers, rafts, spins, rolls, loose, planks, events] = v
+    for (let k = 0, at = HEAD + racers * RACER + rafts + spins + rolls + loose * 5 + planks * 8; k < events; k++, at += 6)
       if (v[at] === 3) { fell[v[at + 1]]++; const spot = [2, 4].map(k => Math.round(v[at + k] / 6) * 6).join(); falls[spot] = (falls[spot] ?? 0) + 1 }
   }
   let best = [Infinity]
-  for (let i = 0; i < TOTAL; i++) { const t = v[8 + i * 16 + 13]; if (t) { times[i].push(t); if (t < best[0]) best = [t, i] } else lost++ }
+  for (let i = 0; i < TOTAL; i++) { const t = v[HEAD + i * RACER + 13]; if (t) { times[i].push(t); if (t < best[0]) best = [t, i] } else lost++ }
   wins[best[1]]++
   e.race_close(h)
 }

@@ -29,12 +29,12 @@ export function buildCourse(k, site, place) {
     for (let i = 0; i < count; i++) { const t = (i + 0.5) * wide - long / 2; place.hut(k, group(root, x + (sideways ? t : 0), y, z + (sideways ? 0 : t), 0, sideways ? (s > 0 ? 0 : PI) : s * PI / 2), i, wide, deep, b.y - y) }
   }
 
-  /** Lamps stand just off the long edges of a deck, away from anything that joins it. */
+  /** Lamps stand just off the long edges of a deck, away from anything that joins it, and clear of anyone on a rope. */
   function lamps(b) {
     const w = b.x1 - b.x0, d = b.z1 - b.z0, sideways = w > d, long = sideways ? w : d; if (long < 8) return
     for (const s of [-1, 1]) for (let t = s > 0 ? 6 : 12; t < long - 3; t += 24) {
       const at = out => sideways ? [b.x0 + t, (s > 0 ? b.z1 : b.z0) + s * out] : [(s > 0 ? b.x1 : b.x0) + s * out, b.z1 - t], [x, z] = at(0.4), next = site.ground(...at(1)), curve = level.curves.some(c => { const [u, v] = c.turned ? [z, x] : [x, z]; return (u - c.at) * c.side > -1 && Math.abs(u - c.at) < c.reach + 1 && v > c.from - 1 && v < c.to + 1 })
-      if (curve || next !== null && next > b.y - 3 || site.offRoute(x, z) < 3.5) continue
+      if (curve || level.hooks.some(h => Math.hypot(h.x - x, h.z - z) < 9) || next !== null && next > b.y - 3 || site.offRoute(x, z) < 3.5) continue
       put(root, cube(0.8, 0.4, 0.8), M('navy'), x, b.y - 0.21, z); put(root, turn([[0.34, 0], [0.3, 0.25], [0.12, 0.5], [0.1, 0.9], [0.075, 5]], 14), M('navy'), x, b.y, z)
       const g = group(root, x, b.y, z, 0, sideways ? PI / 2 : 0); rod(g, [-0.75, 4.6, 0], [0.75, 4.6, 0], 0.055, M('navy'))
       for (const i of [-1, 0, 1]) { put(g, ball(0.27, 20), lit('lamp'), i * 0.75, i ? 4.98 : 5.35, 0); put(g, k.cone(0.17, 0.2, 12), M('navy'), i * 0.75, i ? 5.3 : 5.68, 0) }
@@ -92,6 +92,11 @@ export function buildCourse(k, site, place) {
     for (const s of [-1, 1]) { put(drum, cyl(r.radius * 0.7, r.radius * 0.7, 0.06, 24), lit('rockB'), 0, 0, s * (r.half + 0.01), PI / 2); put(drum, cube(r.radius * 0.22, r.radius, 0.05), M('rockA'), 0, 0, s * (r.half + 0.05)) }
     return drum
   })
+
+  // Hooks hang from small balloons, so nothing solid has to hold them up.
+  for (const h of level.hooks) {
+    const g = group(root, h.x, h.y, h.z); put(g, ring(0.42, 0.11, 26), lit('yellow')); k.rod(g, [0, 0.42, 0], [0, 1.5, 0], 0.04, M('navy')); put(g, turn([[0.16, 1.5], [0.5, 1.95], [1.05, 2.9], [0.95, 3.7], [0, 4.15]], 24), M('teal', 'gore', { b: 'cream', s: 5 })); put(g, cube(0.36, 0.22, 0.36), M('navy'), 0, 1.5, 0)
+  }
 
   for (const p of level.props) {
     const g = group(root, p.x, 0, p.z, 0, p.turn); g.scale.setScalar(p.size)
