@@ -72,11 +72,39 @@ npm test        # every check, after a build
 | `page/` | Drawing, camera, controls and sound |
 | `page/net.js` | The page's side of an online race: guessing ahead, and going back when a guess was wrong |
 | `page/modes/` | One file for each way to play. `page/modes.js` lists them and says what one can do |
+| `page/editor/` | The course editor. `parts.js` lists every part, and `route.js` works out the way round |
 | `page/places/` | One file for each place a course can be set in |
 | `test/` | Checks that native and WebAssembly agree, and that rivals finish. `checks/` holds browser checks, and `extra/` any that need no browser |
 | `docs/` | The plan, and what has been decided |
 
-## Making a course
+## Making a course in the page
+
+Choose **Make**, then the button at the top. You start with a short course that already works, and it is saved on this device as you go.
+
+- Pick a ready-made piece and press **Add to the end**, or tap where it goes. **Ground**, **Dangers** and **Extras** have single parts.
+- Tap anything to pick it. Then drag it, pull its yellow handles, or change its settings.
+- The purple line is the way rivals run. It works itself out. Pick the start, the finish or a save point, and pull the line to send them another way.
+- A red mark says what is wrong in plain words. Often a button beside it puts it right.
+- **Test** drops you in at the start, and **Test here** where you are looking. **Send rivals round**, under **Course**, runs eight races and shows where rivals fall or get stuck.
+- **Share or save** makes a link or a file. Nobody else can see a course until you send one. If a course is too big for a link, it says so, and you can send the file.
+
+| | Keyboard | Gamepad |
+|---|---|---|
+| Move the cursor, or what is picked | Arrows | Left stick |
+| Change size | Shift and arrows | Hold X, left stick |
+| Pick, or put down | Enter | A |
+| Put away, unpick | Esc | B |
+| Next or previous part | N and B | RB and LB |
+| Turn, copy, delete | T, C, Delete | Y, then choose |
+| Higher or lower | Page Up and Page Down | Y, then choose |
+| Undo, redo | Ctrl+Z, Ctrl+Shift+Z | Select, then Y for redo |
+| Test, test here | P, Shift+P | Start |
+| Turn, tilt, see all, zoom | O, V, F, + and - | Right stick, triggers to zoom |
+| Half or whole metres | G | Y, then choose |
+
+To add a part to the editor, add a row to `page/editor/parts.js`. To add a ready-made piece, add a row to `page/editor/sets.js`.
+
+## Making a course by hand
 
 Add a file to `levels/` and build. It becomes a course on the menu, with scenery, and `npm test` checks that rivals can finish it. `#its-file-name` in the address opens it.
 
