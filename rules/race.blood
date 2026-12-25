@@ -91,7 +91,7 @@ pub struct World {
     /// Distance from the start to each route point, and to each gate.
     pub miles: Vec<f32>, pub gate_miles: Vec<f32>
     /// Nobody is racing: there is no finish, and what a shove knocks loose is up to a `Trip`.
-    pub roam: bool = false
+    pub roam: bool
     rng: u32
 }
 
@@ -109,7 +109,7 @@ pub fn World.new(move level: Level, seed: u32, people: u32, total: u32) -> World
     let roll_v: Vec<f32> = [0.0 for _ in level.rollers]
     let doors: Vec<Door> = [Door {} for _ in level.gates]
     let gate_miles: Vec<f32> = [nearest_mile(level, miles, (g.x0 + g.x1) * 0.5, (g.z0 + g.z1) * 0.5) for g in level.gates]
-    let w = World { level: move level, doors: move doors, spent: [], gate_miles: move gate_miles, racers: [], events: [], loose: [], planks: [], tick: 0, clock: 0, countdown: COUNTDOWN, raft_d: move raft_d, raft_v: move raft_v, spin: move spin, roll_d: move roll_d, roll_v: move roll_v, miles: move miles, rng: mix(2166136261, seed) | 1 }
+    let w = World { roam: false, level: move level, doors: move doors, spent: [], gate_miles: move gate_miles, racers: [], events: [], loose: [], planks: [], tick: 0, clock: 0, countdown: COUNTDOWN, raft_d: move raft_d, raft_v: move raft_v, spin: move spin, roll_d: move roll_d, roll_v: move roll_v, miles: move miles, rng: mix(2166136261, seed) | 1 }
     w.move_parts()
     let a = w.level.route[0]
     let (dx, dz) = w.heading(0)
@@ -544,5 +544,6 @@ pub fn World.print(w: World) -> u32 {
     for g in w.loose { for v in [g.x, g.y, g.z] { h = mix(h, v.to_bits()) } }
     for p in w.planks { for v in [p.x0, p.z0, p.x1, p.z1] { h = mix(h, v.to_bits()) } }
     for d in w.doors { h = mix(mix(mix(h, d.up.to_bits()), d.opener), d.holder) }
+    if w.roam { h = mix(h, w.level.sea.to_bits()) }
     mix(h, w.rng)
 }

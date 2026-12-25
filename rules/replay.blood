@@ -14,8 +14,10 @@ pub fn World.become(mut w: World, other: World) {
         racers: other.racers.clone(), events: other.events.clone(), loose: other.loose.clone(), planks: other.planks.clone()
         tick: other.tick, clock: other.clock, countdown: other.countdown, rng: other.rng
         raft_d: other.raft_d.clone(), raft_v: other.raft_v.clone(), spin: other.spin.clone(), roll_d: other.roll_d.clone(), roll_v: other.roll_v.clone()
-        doors: other.doors.clone(), spent: other.spent.clone()
+        doors: other.doors.clone(), spent: other.spent.clone(), roam: other.roam
     }
+    // The tide moves, so this is the one part of a level that can differ.
+    w.level.sea = other.level.sea
 }
 
 /// Plays one tick from everyone's wishes, in the order of their seats.
