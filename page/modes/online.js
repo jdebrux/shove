@@ -83,6 +83,8 @@ function meet(begin) {
     },
     async go(story, same) {
       if (same && race) return race.restart(story)
+      // It ended while this page was away, and nobody was watching it here.
+      if (!room.racing && !race) return
       if (!same) stepped = false
       show(); if (chosen() && !stepped) await enter()
     },

@@ -51,6 +51,8 @@ pub const MOST_ROOMS: u64 = 250
 /// Messages a connection may send at once, and how many more each second. A page sends 61 a second, and catches up after a pause.
 const BURST: u32 = 600
 const EACH_SECOND: u32 = 120
+/// Asking for the whole tape counts as this many messages, because it can be long.
+const AGAIN_COSTS: u32 = 100
 /// Wrong codes from one connection, and from everybody together. With 20 letters to the power of 8, nobody can guess one.
 const WRONG_EACH: u32 = 5
 const WRONG_ALL: u32 = 40
@@ -74,7 +76,7 @@ pub struct Conn {
     room: u32 = NOBODY, seat: u64 = 0
     /// What it has been told: the room's news, which race, and how much of its tape.
     news: u32 = 0, race: u32 = 0, at: u64 = 0
-    /// When it opened or last finished a request, when it last said anything, and when it last took anything.
+    /// When it opened or last took a file, when it last said anything, and when it last took anything.
     since: u64 = 0, heard: u64 = 0, took: u64 = 0
     asked: bool = false
     budget: u32 = BURST, wrong: u32 = 0
@@ -230,7 +232,7 @@ priv fn Server.hear(mut s: Server, mut poll: std.sys.Poller, i: u64, m: Vec<u8>,
     }
     if m.len() > 1 { return false }
     if what == START { if s.rooms[r].may_start(seat) { s.start(r) }; return true }
-    if what == AGAIN { s.conns[i].race = 0; return true }
+    if what == AGAIN { s.conns[i].budget -= std.num.min(s.conns[i].budget, AGAIN_COSTS); s.conns[i].race = 0; return true }
     if what == LEAVE { s.rooms[r].leave(seat, now); s.conns[i].room = NOBODY; return false }
     false
 }
@@ -295,7 +297,11 @@ priv fn Server.settle(mut s: Server, i: u64, r: u64, gear: u8, now: u64) -> bool
     let .Some(n) = random(SECRET) else { return false }
     let secret: [u8; 16] = [0; 16]
     for k in 0..SECRET { secret[k] = n[k] }
-    if s.rooms[r].sit(i.to_u32(), gear, secret, now) is .Some(seat) { s.welcome(i, r, seat) } else { s.refuse(i, FULL) }
+    if s.rooms[r].sit(i.to_u32(), gear, secret, now) is .Some(seat) {
+        s.welcome(i, r, seat)
+        // A race that is over means nothing to someone new, but whoever comes back may have missed the end of it.
+        if !s.rooms[r].racing() { s.conns[i].race = s.rooms[r].races; s.conns[i].at = s.rooms[r].tape.len() }
+    } else { s.refuse(i, FULL) }
     true
 }
 
@@ -341,7 +347,7 @@ priv fn Server.fill(mut s: Server, i: u64) {
         }
         s.conns[i].outbox.push_str(id)
     }
-    if s.rooms[r].racing() && s.conns[i].race != s.rooms[r].races {
+    if s.conns[i].race != s.rooms[r].races {
         let id = s.site.courses[s.rooms[r].raced].id.clone()
         s.conns[i].race = s.rooms[r].races
         s.conns[i].at = 0
@@ -394,7 +400,8 @@ priv fn Server.flush(mut s: Server, mut poll: std.sys.Poller, i: u64, now: u64) 
             s.conns[i].sent = 0
             s.conns[i].file = 0
             s.conns[i].outbox.clear()
-            s.conns[i].since = now
+            // Pings MUST NOT buy more time to join a room.
+            if !s.conns[i].talks { s.conns[i].since = now }
         }
     }
 }
