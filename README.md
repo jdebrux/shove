@@ -28,7 +28,7 @@ The rules are written in [Blood](https://github.com/anomalyco/blood) and compile
 
 ## Island trips
 
-Choose **Island trip** on the menu, pick one of three islands and what to bring, then press **Set off**. You start on a jetty with an empty boat behind you.
+Choose **Islands** on the menu, pick one of three islands and what to bring, then press **Set off**. You start on a jetty with an empty boat behind you.
 
 - Walk into loot to pick it up. You can carry three pieces, and any number of shells. With full hands, a stranger piece takes the place of your plainest.
 - The tide rises three times. The bar at the top left shows when, and a horn sounds 15 seconds before. The first two cover the low paths. The last covers the way home.

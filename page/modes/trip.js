@@ -75,7 +75,7 @@ function finish(trip) {
 }
 
 export default {
-  id: 'trip', name: 'Island trip', go: 'Set off', panel, css: 'modes/trip.css',
+  id: 'trip', name: 'Islands', go: 'Set off', panel, css: 'modes/trip.css',
   ready() { stash.load(); if (game.mode === this) this.open() },
   open() { if (!game.load || home) return; home = { ...game.pick }; $('pitch').textContent = TRIP; offer(); preview(chosen) },
   shut() { const was = home; home = null; $('pitch').textContent = RACE; if (was) game.travel(was.course, { place: was.place, scheme: was.scheme }) },
