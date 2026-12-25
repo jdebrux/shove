@@ -27,7 +27,7 @@ const outside = make('form', { id: 'online-door', noValidate: true }, make('labe
 const code = make('strong', { id: 'online-shown' }), copy = make('button', { type: 'button', textContent: 'Copy link', className: 'quiet' }), leave = make('button', { type: 'button', textContent: 'Leave', className: 'quiet' })
 const people = make('ul', { id: 'online-people' }), tracks = group('Course', 'online-tracks'), bring = group('What to bring', 'online-bring')
 const inside = make('div', { id: 'online-room', hidden: true }, make('div', { className: 'online-row' }, code, copy, leave), people, tracks, bring)
-const news = make('p', { id: 'online-news' }); news.setAttribute('role', 'status')
+const news = make('div', { id: 'online-news' }); news.setAttribute('role', 'status')
 const panel = make('div', { id: 'panel-online', hidden: true }, news, outside, inside)
 const signal = make('span', { id: 'online-signal', hidden: true })
 

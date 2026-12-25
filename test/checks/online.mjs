@@ -90,7 +90,7 @@ export default {
   async doors() {
     const { page, wrong, snap } = await open(SMALL), said = text => page.waitForFunction(t => document.getElementById('online-news').textContent.includes(t), text, { timeout: 9000 })
     // This page comes from a plain file server, like a preview would.
-    await page.click('[data-mode=online]'); await page.click('#play'); await said('no race server here'); await snap('online-nowhere'); assert.ok(await page.isEnabled('#play'))
+    await page.click('[data-mode=online]'); await page.click('#play'); await said('no race server here'); await snap('online-nowhere'); assert.ok(await page.isEnabled('#play')); assert.ok(await page.$eval('#online-code', e => e.offsetHeight) >= 44, 'the styles are served')
     await page.click('[data-mode=race]'); await page.click('#play'); await go(page); await page.keyboard.press('Escape'); assert.deepEqual(wrong.filter(m => !/WebSocket/.test(m)), [])
     const server = await host()
     try {
