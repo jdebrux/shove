@@ -10,13 +10,20 @@ pub struct Belt { pub x0: f32, pub x1: f32, pub z0: f32, pub z1: f32, pub y: f32
 /// The fastest a belt may go. Anyone running MUST be able to beat it.
 const MOST_PUSH: f32 = 6.0
 
-/// Whether a belt lies on ground that is flat and still, from corner to corner.
-pub fn Belt.lies(b: Belt, l: Level) -> bool {
-    let e: f32 = 0.05
-    for x in [b.x0 + e, (b.x0 + b.x1) * 0.5, b.x1 - e] {
-        for z in [b.z0 + e, (b.z0 + b.z1) * 0.5, b.z1 - e] { if std.f32.abs(l.ground(x, z).y - b.y) > 0.01 { return false } }
+/// Whether everything between two corners is one flat block at `y`, with nothing on top of it.
+pub fn Level.even(l: Level, x0: f32, x1: f32, z0: f32, z1: f32, y: f32) -> bool {
+    let held = false
+    for b in l.blocks {
+        if b.y == y && x0 >= b.x0 && x1 <= b.x1 && z0 >= b.z0 && z1 <= b.z1 { held = true }
+        if b.y > y && x1 > b.x0 && x0 < b.x1 && z1 > b.z0 && z0 < b.z1 { return false }
     }
-    true
+    for r in l.ramps { if x1 > r.x0 && x0 < r.x1 && z1 > r.z0 && z0 < r.z1 { return false } }
+    for c in l.curves {
+        let far = c.at + c.reach * c.side
+        let (u0, u1, v0, v1) = if c.turned { (z0, z1, x0, x1) } else { (x0, x1, z0, z1) }
+        if u1 > std.f32.min(c.at, far) && u0 < std.f32.max(c.at, far) && v1 > c.from && v0 < c.to { return false }
+    }
+    held
 }
 
 pub fn Belt.good(b: Belt) -> bool { let fast = std.f32.abs(b.push); fast >= 0.5 && fast <= MOST_PUSH }

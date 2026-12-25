@@ -1,0 +1,40 @@
+namespace rules
+
+/// A course that comes back past itself: 60 m out at one height, a corner, then back 12 m to the side and 3 m up. With a third leg beyond that.
+priv fn hairpin() -> World fails { BadLevel } {
+    let l = Level.load(raw("{\"name\":\"Hairpin\",\"sea\":-5,\"finish\":5,\"blocks\":[{\"x0\":-5,\"x1\":5,\"z0\":-70,\"z1\":10,\"y\":0},{\"x0\":5,\"x1\":17,\"z0\":-70,\"z1\":-58,\"y\":0},{\"x0\":7,\"x1\":17,\"z0\":-50,\"z1\":10,\"y\":3},{\"x0\":17,\"x1\":40,\"z0\":-10,\"z1\":10,\"y\":3}],\"ramps\":[{\"x0\":7,\"x1\":17,\"z0\":-58,\"z1\":-50,\"y0\":0,\"y1\":3}],\"route\":[{\"x\":0,\"z\":0,\"save\":true},{\"x\":0,\"z\":-64},{\"x\":12,\"z\":-64,\"save\":true},{\"x\":12,\"z\":-46,\"save\":true},{\"x\":12,\"z\":0,\"save\":true},{\"x\":34,\"z\":0},{\"x\":38,\"z\":0}]}"))?
+    let w = World.new(move l, 1, 1, 1)
+    for _ in 0..COUNTDOWN { w.step() }
+    move w
+}
+priv fn stand(mut w: World, x: f32, y: f32, z: f32) { w.racers[0].x = x; w.racers[0].y = y; w.racers[0].z = z; w.racers[0].on = true; for _ in 0..3 { w.racers[0].wish = Wish {}; w.step() } }
+
+test "a way across finds its place on the route, and one knocked back down does too" {
+    let w = hairpin()?
+    stand(mut w, 0.0, 0.0, -20.0)
+    assert w.racers[0].leg == 0 && w.racers[0].save == 0
+    // Over to the far side, as a plank would take them.
+    stand(mut w, 12.0, 3.0, -20.0)
+    assert w.racers[0].leg == 3 && w.racers[0].save == 3 && std.f32.abs(w.racers[0].along - (64.0 + 12.0 + 18.0 + 26.0)) < 0.5
+    // Shoved off it again. What they had saved is kept.
+    stand(mut w, 0.0, 0.0, -20.0)
+    assert w.racers[0].leg == 0 && w.racers[0].save == 3 && w.racers[0].along < 25.0
+}
+
+test "standing below a part of the route does not count as being on it" {
+    let w = hairpin()?
+    stand(mut w, 4.5, 0.0, -20.0)
+    assert w.racers[0].leg == 0 && w.racers[0].save == 0
+    w.racers[0].leg = 0
+    let r = w.racers[0]
+    r.x = 6.5
+    assert w.refind(mut r) < 9.0 && r.leg == 0
+}
+
+test "rivals keep the race close by a little, and never by much" {
+    for i in 0..400 {
+        let k = keep_close(i.to_f32() - 200.0)
+        assert k >= 0.84 && k <= 1.0701 && std.f32.abs(k - keep_close(i.to_f32() - 199.0)) < 0.011
+    }
+    assert keep_close(0.0) == 1.0f32 && keep_close(60.0) < 0.9 && keep_close(-60.0) > 1.05
+}

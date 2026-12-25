@@ -130,8 +130,8 @@ pub fn Level.load(bytes: [u8]) -> Level fails { BadLevel } {
     if !ok { fail BadLevel { why: "a number in the level is out of range" } }
     for p in l.route { if p.save && l.ground(p.x, p.z).y <= l.sea { fail BadLevel { why: "every save point needs solid ground under it" } } }
     for g in l.gates { for p in [g.opens, g.bolts] { if l.ground(p.x, p.z).y <= l.sea || g.over(p.x, p.z) { fail BadLevel { why: "every pad needs solid ground under it" } } } }
-    for b in l.belts { if !b.lies(l) { fail BadLevel { why: "every belt needs flat ground under it" } } }
-    for p in l.poppers { if !p.good(l) { fail BadLevel { why: "every popper needs flat ground under it" } } }
+    for b in l.belts { if !l.even(b.x0, b.x1, b.z0, b.z1, b.y) { fail BadLevel { why: "every belt needs flat ground under it" } } }
+    for p in l.poppers { if !l.even(p.x - p.radius, p.x + p.radius, p.z - p.radius, p.z + p.radius, p.y) { fail BadLevel { why: "every popper needs flat ground under it" } } }
     l
 }
 

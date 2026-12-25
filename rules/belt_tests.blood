@@ -1,0 +1,71 @@
+namespace rules
+
+const BELTS: str = "\"belts\":[{\"x0\":-10,\"x1\":-4,\"z0\":-15,\"z1\":15,\"y\":0,\"push\":3},{\"x0\":-3,\"x1\":27,\"z0\":-4,\"z1\":4,\"y\":0,\"push\":-4,\"turned\":true}]"
+
+test "a belt carries whoever stands on it, and nobody beside it" {
+    let w = alone(BELTS, -7.0, 0.0)?
+    run(mut w, 0.0, 0.0, 60)
+    assert std.f32.abs(w.racers[0].z - 3.0) < 0.05 && w.racers[0].x == -7.0f32 && w.racers[0].vz == 0.0f32
+    let v = alone(BELTS, 20.0, 0.0)?
+    run(mut v, 0.0, 0.0, 60)
+    assert std.f32.abs(v.racers[0].x - 16.0) < 0.05 && v.racers[0].z == 0.0f32
+    let u = alone(BELTS, -12.0, 0.0)?
+    run(mut u, 0.0, 0.0, 60)
+    assert u.racers[0].z == 0.0f32
+}
+
+test "a belt never makes anyone run faster or jump higher, and can always be beaten" {
+    for way in [1.0f32, -1.0] {
+        let w = alone(BELTS, -7.0, -way * 14.0)?
+        let from = w.racers[0].z
+        run(mut w, 0.0, way, 90)
+        assert std.f32.hypot(w.racers[0].vx, w.racers[0].vz) < TOP_SPEED + 0.01
+        assert (w.racers[0].z - from) * way > 6.0
+    }
+    let top: f32 = 0.0
+    let w = alone(BELTS, -7.0, 0.0)?
+    w.racers[0].wish.jump = true
+    for _ in 0..60 { w.step(); top = std.f32.max(top, w.racers[0].y) }
+    let flat: f32 = 0.0
+    let v = alone(BELTS, -20.0, 0.0)?
+    v.racers[0].wish.jump = true
+    for _ in 0..60 { v.step(); flat = std.f32.max(flat, v.racers[0].y) }
+    assert top == flat && top > 1.4
+}
+
+test "a belt carries loose gear" {
+    let w = alone(BELTS, -7.0, -5.0)?
+    w.spill(0, 0.0, 0.0)
+    w.racers[0].x = 25.0
+    w.racers[0].z = 25.0
+    for _ in 0..60 { w.step() }
+    let z = w.loose[0].z
+    for _ in 0..60 { w.step() }
+    assert std.f32.abs(w.loose[0].z - z - 3.0) < 0.05
+}
+
+test "a rival keeps to their line on a belt that runs across it" {
+    let w = alone(BELTS, -7.0, 0.0)?
+    let across = w.lean_on_belt(w.racers[0], Wish { x: 0.8 })
+    assert std.f32.abs(across.z * TOP_SPEED + 3.0) < 0.01 && across.x == 0.8f32
+    // It helps itself to one that goes the right way, and never wishes for more than anyone can.
+    let along = w.lean_on_belt(w.racers[0], Wish { z: 1.0 })
+    assert std.f32.abs(along.z - 1.0) < 0.01
+    for i in 0..60 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 0.1)
+        let l = w.lean_on_belt(w.racers[0], Wish { x: s, z: c })
+        assert std.f32.hypot(l.x, l.z) <= 1.0001
+    }
+}
+
+test "bad belts are refused" {
+    assert refused(belted("0", "-8", "-20", "3")) == ""
+    assert refused(belted("0", "-8", "-20", "0")) == "a number in the level is out of range"
+    assert refused(belted("0", "-8", "-20", "9")) == "a number in the level is out of range"
+    assert refused(belted("0", "-8", "-20", "1e30")) != ""
+    assert refused(belted("1", "-8", "-20", "3")) == "every belt needs flat ground under it"
+    assert refused(belted("0", "-12", "-20", "3")) == "every belt needs flat ground under it"
+    assert refused(belted("0", "-8", "-34", "3")) == "every belt needs flat ground under it"
+}
+/// The strip with one belt on it.
+priv fn belted(y: str, x0: str, z0: str, push: str) -> str { strip(",\"belts\":[{\"x0\":${x0},\"x1\":0,\"z0\":${z0},\"z1\":-4,\"y\":${y},\"push\":${push}}]") }

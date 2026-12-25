@@ -1,0 +1,61 @@
+namespace rules
+
+const POPPER: str = "\"poppers\":[{\"x\":5,\"z\":0,\"y\":0,\"radius\":1.3,\"rate\":2}]"
+
+test "a popper knocks whoever it catches, but only once it is out" {
+    let w = alone(POPPER, 5.6, 0.0)?
+    let hits: u32 = 0
+    let quiet: u32 = 0
+    for _ in 0..600 {
+        w.racers[0] = Racer { x: 5.6, y: 0.0, z: 0.0, face: 0.0 }
+        w.step()
+        let up = w.pop_at(0, 0.0)
+        assert up >= 0.0 && up <= 1.0 && heard(w, KNOCKED, 0) == (up > PEEP)
+        if up > PEEP { hits += 1; assert w.racers[0].vx > 5.0 && w.racers[0].vy > 5.0 } else { quiet += 1 }
+    }
+    // It is out for about a third of the time.
+    assert hits > 150 && hits < 250 && quiet > 300
+}
+
+test "a popper leaves those beside it and those above it alone" {
+    let w = alone(POPPER, 5.0, 0.0)?
+    for _ in 0..300 {
+        for (x, y) in [(6.7f32, 0.0f32), (5.0, 1.8)] {
+            w.racers[0] = Racer { x, y, z: 0.0, face: 0.0, on: false }
+            w.step()
+            assert !heard(w, KNOCKED, 0)
+        }
+    }
+}
+
+test "it peeps out for a moment before it jumps" {
+    let w = alone(POPPER, 0.0, 9.0)?
+    let warned: u32 = 0
+    for _ in 0..600 {
+        let was = w.pop_at(0, 0.0)
+        w.step()
+        let now = w.pop_at(0, 0.0)
+        if was <= PEEP && now > PEEP { assert warned > 15; warned = 0 } else if now > 0.0 && now <= PEEP && now >= was { warned += 1 } else { warned = 0 }
+        assert w.pop_at(0, 0.5) >= 0.0
+    }
+}
+
+test "rivals get past rows of poppers" (seed: u64) {
+    let row = ""
+    for i in 0..9 { if i > 0 { row.push(",") }; let x = i.to_i32() * 6 - 24 + (if i % 3 == 1 { 1 } else { 0 }); row.push("{\"x\":${x},\"z\":0,\"y\":0,\"radius\":1.3,\"rate\":1.9,\"phase\":${i % 4}}") }
+    let w = World.new(yard("\"poppers\":[${row}]")?, seed.to_u32(), 0, 6)
+    let knocked: u32 = 0
+    for _ in 0..1000 { w.step(); for e in w.events { if e.cue == KNOCKED { knocked += 1 } } }
+    for r in w.racers { assert r.z < -18.0 }
+    assert knocked < 20
+}
+
+test "bad poppers are refused" {
+    assert refused(popped("0", "0", "2")) == ""
+    assert refused(popped("0", "0", "0")) == "a number in the level is out of range"
+    assert refused(popped("0", "0", "99")) == "a number in the level is out of range"
+    assert refused(popped("7.5", "0", "2")) == "every popper needs flat ground under it"
+    assert refused(popped("0", "-1", "2")) == "every popper needs flat ground under it"
+}
+/// The strip with one popper on it.
+priv fn popped(x: str, y: str, rate: str) -> str { strip(",\"poppers\":[{\"x\":${x},\"z\":-10,\"y\":${y},\"radius\":1.2,\"rate\":${rate}}]") }

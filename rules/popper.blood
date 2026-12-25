@@ -8,12 +8,6 @@ pub struct Popper { pub x: f32, pub z: f32, pub y: f32, pub radius: f32, pub rat
 /// How far out it peeps, as a warning. That much hurts nobody.
 const PEEP: f32 = 0.1
 
-pub fn Popper.good(p: Popper, l: Level) -> bool {
-    let e = p.radius
-    for (x, z) in [(0.0f32, 0.0f32), (e, 0.0), (-e, 0.0), (0.0, e), (0.0, -e)] { if std.f32.abs(l.ground(p.x + x, p.z + z).y - p.y) > 0.01 { return false } }
-    true
-}
-
 /// How far out of the ground a popper is `ahead` seconds from now, from 0 to 1. It is up for about a third of each turn.
 pub fn World.pop_at(w: World, k: u64, ahead: f32) -> f32 {
     let p = w.level.poppers[k]
