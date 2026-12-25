@@ -3,5 +3,6 @@ Package {
     name: "server"
     entry: "server.main"
     caps: [.Stdio, .Fs, .Env, .Net, .Clock, .Random]
+    ffi: Ffi { symbols: ["setsockopt"] }
     deps: [Dep { name: "rules" }]
 }

@@ -7,8 +7,10 @@ const LOOPBACK: u32 = 2_130_706_433
 const LISTENER: u64 = 0
 /// After a stall, such as the computer sleeping, only this many ticks are made up.
 const MOST_LATE: u64 = 6
+/// Bytes the system may hold for one connection. All connections share its network memory with every other program, so a crowd who never read MUST NOT fill it.
+const HELD: i32 = 32768
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.os.Libc } {
     let args = std.os.args()
     if args.len() < 2 { std.sys.Stdio.eprintln("online SITE PORT [ADDRESS] [TICKS]"); return 2 }
     let port = std.num.parse_u16(args[1]) ?? 0
@@ -19,12 +21,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Net,
     1
 }
 
-priv fn serve(move site: Site, port: u16, address: str, rate: u64) needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { std.sys.IoError } {
+priv fn serve(move site: Site, port: u16, address: str, rate: u64) needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.os.Libc } fails { std.sys.IoError } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(LOOPBACK), port), std.sys.ListenOptions {})?
     let fd = std.os.into_raw(move listener)
     let door = std.os.from_raw(fd)
     let at = std.sys.Net.local_port(door) ?? port
     std.sys.Net.set_nonblocking(door, true) ?? ()
+    // Every connection takes this setting from the listener.
+    std.os.set_option(door, std.os.SOL_SOCKET, std.os.SO_SNDBUF, HELD) ?? ()
     let _ = std.os.into_raw(move door)
     let homes: Vec<str> = ["http://127.0.0.1:$at", "http://localhost:$at"]
     if address != "" { homes.push(address.clone()) }
