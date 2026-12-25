@@ -19,7 +19,8 @@ export function buildCourse(k, site, place) {
     else if (b.look === 'Huts') huts(b, under(x, z, b.y))
     else {
       const low = beside(b); if (low !== null) box(b, low, b.y - 1, M('side', place.side), 0.25)
-      box(b, b.y - 0.4, b.y, place.top?.(b) ?? (b.look === 'Path' ? place.path ?? M('wood', place.deck) : M('deck', place.deck, place.trim ? { b: place.trim } : {}))); box(b, b.y - 1, b.y - 0.4, M('side', place.side), 0.25)
+      // Planks lie on top of the ground they join, or the two would flicker.
+      box(b, b.y - 0.4, b.y + (place.top && b.look === 'Deck' ? 0.02 : 0), place.top?.(b) ?? (b.look === 'Path' ? place.path ?? M('wood', place.deck) : M('deck', place.deck, place.trim ? { b: place.trim } : {}))); box(b, b.y - 1, b.y - 0.4, M('side', place.side), 0.25)
       place.under(k, b, site.floor)
       if (b.look === 'Deck') lamps(b)
     }
