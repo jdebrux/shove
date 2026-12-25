@@ -19,21 +19,25 @@ export const SCHEMES = [
     pal: { deck: '#7a6bd0', side: '#392c86', path: '#9a78ee', cream: '#efe8ff', red: '#ff4468', yellow: '#ffc93a', teal: '#17dcc6', pink: '#ff58b6', blue: '#4a74ff', navy: '#1a1250', wood: '#5c4db0', post: '#33287a', sea: '#3d2b90', sea2: '#22175e', foam: '#a06cf0', cliff: '#8d7fe0', grass: '#2fae9c', cloud: '#54429f', rockA: '#ffffff', rockB: '#ff1f6e', waveA: '#17107a', waveB: '#17dcc6', cone: '#c9709c', lamp: '#fff0a0', wall: '#33298a', wall2: '#46309c', win: '#ffd561', stone: '#4c3f9e', pine: '#1f8f8c', wing: '#97a3e8' } },
   { id: 'frost', name: 'Frost', shade: '#8fa2e2', deep: '#3a4eb0', mix: 0.17, warm: '#fff2d2', hi: 0.24, rim: '#eefaff', haze: '#dbeefb', hazeK: 0.6, light: [-30, 20, 9], sky: ['#2a86e2', '#8fd2f7', '#fff0da'],
     pal: { deck: '#f0bd88', side: '#9c5b3c', path: '#ffffff', red: '#f23f2c', yellow: '#ffb61c', teal: '#159e98', blue: '#2b78e0', navy: '#23315f', wood: '#e2a470', post: '#7d4a36', sea: '#cfe7f8', sea2: '#94c0ea', foam: '#ffffff', cliff: '#ffffff', grass: '#e6f3fc', waveA: '#2b78e0', waveB: '#eaf6ff', wall: '#c9603f', wall2: '#4f7fc4', win: '#ffdc8a', stone: '#8296c8', pine: '#1c7d6c' } },
+  { id: 'orbit', name: 'Orbit', shade: '#8f95ee', deep: '#2b2a9c', mix: 0.18, warm: '#fffdf0', hi: 0.24, rim: '#aef4ff', haze: '#7f9cff', hazeK: 0.35, light: [-28, 24, 11], stars: 1, disc: '#fff1b8', glow: 1, sky: ['#1b1a7a', '#3a43dc', '#5fd4f4'],
+    pal: { deck: '#eceaff', side: '#ff7d45', path: '#ffd45c', cream: '#ffffff', red: '#ff5147', yellow: '#ffc629', teal: '#12c9b8', pink: '#ff8fc6', blue: '#3d7dff', navy: '#231f7a', wood: '#ffc98a', post: '#8d86e6', sea: '#3a43dc', sea2: '#1b1a7a', foam: '#a9e2ff', cliff: '#dfe4ff', grass: '#54d98c', cloud: '#cfd6ff', rockB: '#ff1f6e', waveA: '#12c9b8', waveB: '#ffffff', cone: '#ffab5e', lamp: '#fff0a0', wall: '#ff9b62', wall2: '#6f7bf7', win: '#9ff1ff', stone: '#a08cf2', pine: '#22b48c' } },
   { id: 'dusk', name: 'Dusk', shade: '#a391bd', deep: '#23406f', mix: 0.27, warm: '#fff0c4', hi: 0.3, rim: '#9fd6d0', haze: '#f3dcae', hazeK: 0.5, light: [-30, 20, 7], rings: 1, disc: '#fff0c4', sky: ['#1d6f80', '#7fc0ae', '#fbe6b4'],
     pal: { deck: '#f0c88c', side: '#a65f3a', path: '#e3a95f', cream: '#fbeccb', red: '#cf3f2a', yellow: '#efae2c', teal: '#2c8781', pink: '#e98a78', blue: '#2f6f94', navy: '#173a56', wood: '#d08d4e', post: '#7a4630', sea: '#2a8a92', sea2: '#155870', foam: '#cfe9d6', cliff: '#fbf0d6', grass: '#8fae5e', cloud: '#fdf1d3', rockA: '#fff6ea', rockB: '#f0447c', waveA: '#1f6d86', waveB: '#f3dcae', cone: '#d98f43', lamp: '#ffe9a6', wall: '#c8694a', wall2: '#2f7480', win: '#ffe3a0', stone: '#8a7a86', pine: '#3f7a5c', gull: '#fdf6e4', wing: '#8fa3a8', tip: '#173a56', beak: '#f09a1c', crab: '#d8452b', crab2: '#f3a077', wellie: '#efb42f', walrus: '#8f6350', walrus2: '#dcbb98', suitA: '#1f4a6c', suitB: '#fbeccb', flam: '#f19a92', flam2: '#d9605f', black: '#152c40', frog: '#6f9a42', frog2: '#cfd98d', mask: '#efb42f', puff: '#f2b840', puff2: '#fbe7b8', spike: '#c26e22', white: '#fdf6e4', paper: '#dfe9dd' } },
 ]
 export const TOKENS = Object.keys(BASE), COUNT = TOKENS.length
 const rgb = h => new T.Vector3(...[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)), col = () => ({ value: new T.Vector3() }), num = v => ({ value: v })
 
-export const U = { uMe: col(), uP: { value: TOKENS.map(k => rgb(BASE[k])) }, eye: col(), L: col(), uShade: col(), uDeep: col(), uWarm: col(), uRim: col(), uHaze: col(), uS0: col(), uS1: col(), uS2: col(), uDisc: col(), uMix: num(0), uHi: num(0), uHazeK: num(0), uGlow: num(0), uRings: num(0), uStars: num(0), uRound: num(0), uT: num(0), uPx: num(1), tS: num(null), uSM: num(new T.Matrix4()), uTexel: num(1 / 4096), uInv: num(new T.Matrix4()) }
-export function applyScheme(l) {
+export const U = { uMe: col(), uP: { value: TOKENS.map(k => rgb(BASE[k])) }, eye: col(), L: col(), uShade: col(), uDeep: col(), uWarm: col(), uRim: col(), uHaze: col(), uS0: col(), uS1: col(), uS2: col(), uDisc: col(), uMix: num(0), uHi: num(0), uHazeK: num(0), uGlow: num(0), uRings: num(0), uStars: num(0), uRound: num(0), uOpen: num(0), uT: num(0), uPx: num(1), tS: num(null), uSM: num(new T.Matrix4()), uTexel: num(1 / 4096), uInv: num(new T.Matrix4()) }
+/** `open` draws the sky all the way round, for places with nothing underneath. */
+export function applyScheme(l, open) {
   const p = { ...BASE, ...l.pal }; TOKENS.forEach((k, i) => U.uP.value[i].copy(rgb(p[k])))
   for (const [u, v] of [['uShade', l.shade], ['uDeep', l.deep], ['uWarm', l.warm], ['uRim', l.rim], ['uHaze', l.haze], ['uS0', l.sky[0]], ['uS1', l.sky[1]], ['uS2', l.sky[2]], ['uDisc', l.disc || '#ffffff']]) U[u].value.copy(rgb(v))
   for (const [u, v] of [['uMix', l.mix], ['uHi', l.hi], ['uHazeK', l.hazeK], ['uGlow', l.glow], ['uRings', l.rings], ['uStars', l.stars], ['uRound', l.disc ? 1 : 0]]) U[u].value = v || 0
+  U.uOpen.value = open ? 1 : 0
   U.L.value.set(...l.light).normalize()
 }
 
-const HEAD = 'uniform vec3 eye, uMe, L, uShade, uDeep, uWarm, uRim, uHaze, uS0, uS1, uS2, uDisc; uniform float uMix, uHi, uHazeK, uGlow, uRings, uStars, uRound, uT, uPx, uTexel;\n'
+const HEAD = 'uniform vec3 eye, uMe, L, uShade, uDeep, uWarm, uRim, uHaze, uS0, uS1, uS2, uDisc; uniform float uOpen, uMix, uHi, uHazeK, uGlow, uRings, uStars, uRound, uT, uPx, uTexel;\n'
 // Pattern edges fade over exactly one pixel, because multisampling only smooths the edges of shapes.
 const LIB = `
 float st(float e, float x){ float w = max(fwidth(x), 1e-5)*.75; return smoothstep(e - w, e + w, x); }
@@ -53,10 +57,14 @@ const KIND = {
   'chev-z': 'c = mix(c, kb, sq((q.y - abs(q.x - ks)*.7)/2.1));', 'chev+z': 'c = mix(c, kb, sq((q.y + abs(q.x - ks)*.7)/2.1));',
   'chev-x': 'c = mix(c, kb, sq((q.x - abs(q.y - ks)*.7)/2.1));', 'chev+x': 'c = mix(c, kb, sq((q.x + abs(q.y - ks)*.7)/2.1));',
   twist: 'c = mix(c, kb, sq(vuv.x + vuv.y*ks));',
+  bands: 'c = mix(c, kb, sq(vuv.y*ks + .05*sin(vuv.x*19.)));',
   gore: 'c = mix(c, kb, sq(vuv.x*ks));',
   wave: 'c = mix(c, kb, sq(vuv.x/1.15 + .22*sin(vuv.y*1.25)));',
   slash: 'c = mix(c, kb, sq((vuv.x*.8 + vuv.y)/3.4));',
   windows: 'if (an.y < .5) { vec2 b = vec2(q.x/2.2, q.y/2.9), i = floor(b); float lit = mix(step(.5, h1(i.x*3.1 + i.y*17.7 + ks)), .5, smoothstep(.35, .9, max(fwidth(b.x), fwidth(b.y)))), r = bar(b.x, .28)*bar(b.y, .3); glow = r*lit; c = mix(c, c*.82, r*(1. - lit)); c = mix(c, kb, glow); }',
+  hull: 'vec2 b = q/3.2, i = floor(b), f = fract(b) - .5; float k = 1. - smoothstep(.12, .5, max(fwidth(b.x), fwidth(b.y))), e = max(fwidth(b.x), 1e-4); float h = h1(i.x + i.y*31.); c = mix(c, kb, step(.8, h)*k*.75); c *= 1. + (h - .5)*.08*k; c = mix(c, c*.72, max(ln(b.x, .008), ln(b.y, .008))*.8); vec2 g = abs(f) - .43; c = mix(c, c*.6, (1. - smoothstep(.014, .014 + e, length(g)))*k);',
+  // Arrows on a belt. `vuv` is in metres, and `ks` is how fast they go.
+  belt: 'c = mix(c, kb, bar((vuv.y - ks*uT + abs(vuv.x)*.7)/2.8, .16));',
   sea: 'float d = length(eye.xz - wp.xz); c = mix(c, kb, (st(26., d + 3.*sin(wp.x*.11)) + st(60., d + 5.*sin(wp.x*.07 + 2.)) + st(130., d))/3.); float r = wp.z/2.6, i = floor(r), b = fract(wp.x/15. + h1(i) + uT*.018*(h1(i + 9.) - .3)); float gl = abs(fract(r) - .5) - .17*sin(3.1416*clamp((b - .15)/.45, 0., 1.)); c = mix(c, uP2, (1. - smoothstep(0., max(fwidth(gl), .001)*1.5, gl + .012))*step(.15, b)*step(b, .6)*(1. - smoothstep(.2, .5, fwidth(r)))*.85);',
 }
 const VERT = `in float ta, tb, ts; uniform vec3 uP[${COUNT}]; uniform mat4 uSM; out vec3 wp, wn, sc; out vec2 vuv; flat out vec3 ka, kb, uP2; flat out float ks;
@@ -82,9 +90,9 @@ export function material(kind, o) {
   const k = kind + JSON.stringify(o); return cache[k] ||= new T.ShaderMaterial({ glslVersion: T.GLSL3, uniforms: U, vertexShader: VERT, fragmentShader: FRAG(kind, o), side: o.both ? T.DoubleSide : T.FrontSide, alphaToCoverage: !!o.gloss })
 }
 export const skyMat = new T.ShaderMaterial({ glslVersion: T.GLSL3, uniforms: U, depthTest: false, depthWrite: false, vertexShader: 'uniform mat4 uInv; out vec3 dir; void main(){ vec4 a = uInv*vec4(position.xy, 1., 1.), b = uInv*vec4(position.xy, -1., 1.); dir = a.xyz/a.w - b.xyz/b.w; gl_Position = vec4(position.xy, 1., 1.); }', fragmentShader: `${HEAD}in vec3 dir; out vec4 col;${LIB}
-void main(){ vec3 d = normalize(dir), c; float a = acos(clamp(dot(d, normalize(vec3(-.42, .1 + uStars*.34, -1.))), -1., 1.));
+void main(){ vec3 d = normalize(dir), c; float high = mix(d.y, abs(d.y), uOpen); float a = acos(clamp(dot(d, normalize(vec3(-.42, .1 + uStars*.34, -1.))), -1., 1.));
   if (uRings > .5) { float t = a/.17, w = max(fwidth(t), 1e-4), i = floor(t) + smoothstep(1. - w*1.5, 1., fract(t)), g = clamp(i/8., 0., 1.); c = g < .5 ? mix(uS2, uS1, g*2.) : mix(uS1, uS0, g*2. - 1.); }
-  else { c = mix(uS2, uS1, smoothstep(-.02, .2, d.y)); c = mix(c, uS0, smoothstep(.12, .62, d.y)); }
-  if (uStars > .5) { vec2 p = vec2(atan(d.x, -d.z), asin(d.y))*16., i = floor(p); float h = h1(i.x + i.y*57.); vec2 o = vec2(h1(h*9.), h1(h*21.))*.6 + .2; float r = length(fract(p) - o), e = max(fwidth(p.y), 1e-4); c = mix(c, vec3(1., .95, .85), (1. - smoothstep(.035*h, .035*h + e, r))*step(.62, h)*smoothstep(.08, .4, d.y)); }
+  else { c = mix(uS2, uS1, smoothstep(-.02, .2, high)); c = mix(c, uS0, smoothstep(.12, .62, high)); }
+  if (uStars > .5) { vec2 p = vec2(atan(d.x, -d.z), asin(d.y))*16., i = floor(p); float h = h1(i.x + i.y*57.); vec2 o = vec2(h1(h*9.), h1(h*21.))*.6 + .2; float r = length(fract(p) - o), e = max(fwidth(p.y), 1e-4); c = mix(c, vec3(1., .95, .85), (1. - smoothstep(.035*h, .035*h + e, r))*step(.62, h)*smoothstep(.08, .4, high)); }
   if (uRound > .5) { float e = max(fwidth(a), 1e-4); c = mix(c, uDisc, 1. - smoothstep(.085 - e, .085 + e, a)); }
   col = vec4(c, 1.); }` })

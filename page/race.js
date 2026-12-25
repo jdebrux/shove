@@ -26,7 +26,7 @@ export async function loadRules(wasmUrl) {
 
 class Race {
   constructor(rules, level, size, out, { seed, people, total }) {
-    Object.assign(this, { rules, out, racers: [], rafts: [], spinners: [], rollers: [], loose: [], planks: [], gates: [], events: [] })
+    Object.assign(this, { rules, out, racers: [], rafts: [], spinners: [], rollers: [], poppers: [], loose: [], planks: [], gates: [], events: [] })
     this.handle = rules.race_open(level, size, seed, people, total)
     if (!this.handle) throw new Error('This level could not be loaded.')
     this.read()
@@ -71,6 +71,7 @@ class Race {
     // Who works each pad is a racer's number, or -1.
     for (let i = 0; i < gates; i++, at += 4) this.gates[i] = { was: this.gates[i]?.now ?? v[at], now: v[at], opener: v[at + 1], holder: v[at + 2], left: v[at + 3] }
     this.events = Array.from({ length: events }, () => { const [cue, who, x, y, z, force] = v.subarray(at, at += EVENT); return { cue, who, x, y, z, force } })
+    at = 0; take(this.poppers, this.rules.race_pops(this.handle, this.out, ROOM))
   }
 }
 

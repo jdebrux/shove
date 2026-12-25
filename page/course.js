@@ -6,6 +6,8 @@ import { M, PI, bright, glossy, lit } from './kit.js'
 const rock = s => M('rockA', 'twist', { b: 'rockB', s, gloss: 1, glow: 1 })
 const RAFTS = ['teal', 'yellow', 'blue']
 
+const BESIDE = [[-1, 0], [1, 0], [0, -1], [0, 1]]
+
 export function buildCourse(k, site, place) {
   const { root, put, group, ball, cyl, caps, cube, ring, turn, solid, rod, n } = k, { level, sea } = site
   const box = (b, y0, y1, m, inset = 0) => put(root, cube(b.x1 - b.x0 - inset * 2, y1 - y0, b.z1 - b.z0 - inset * 2), m, (b.x0 + b.x1) / 2, (y0 + y1) / 2, (b.z0 + b.z1) / 2)
@@ -16,10 +18,21 @@ export function buildCourse(k, site, place) {
     if (b.look === 'Wall') place.wall(k, b, under(x, z, b.y))
     else if (b.look === 'Huts') huts(b, under(x, z, b.y))
     else {
-      box(b, b.y - 0.4, b.y, M(b.look === 'Path' ? 'wood' : 'deck', place.deck)); box(b, b.y - 1, b.y - 0.4, M('side', place.side), 0.25)
+      const low = beside(b); if (low !== null) box(b, low, b.y - 1, M('side', place.side), 0.25)
+      box(b, b.y - 0.4, b.y, M(b.look === 'Path' ? 'wood' : 'deck', place.deck, place.trim ? { b: place.trim } : {})); box(b, b.y - 1, b.y - 0.4, M('side', place.side), 0.25)
       place.under(k, b, site.floor)
       if (b.look === 'Deck') lamps(b)
     }
+  }
+
+  /** The lowest ground right beside a block, if it is a step down that racers could run into. A gap drawn under it would look like a way through. */
+  function beside(b) {
+    let low = null
+    for (const [dx, dz] of BESIDE) for (let t = 0.5; t < (dx ? b.z1 - b.z0 : b.x1 - b.x0); t++) {
+      const y = site.ground(dx ? (dx > 0 ? b.x1 : b.x0) + dx * 0.3 : b.x0 + t, dz ? (dz > 0 ? b.z1 : b.z0) + dz * 0.3 : b.z0 + t)
+      if (y !== null && b.y - y > 1 && b.y - y < 7) low = Math.min(low ?? y, y)
+    }
+    return low
   }
 
   /** Fills a block with a row of huts that face the track. */
@@ -35,6 +48,7 @@ export function buildCourse(k, site, place) {
     for (const s of [-1, 1]) for (let t = s > 0 ? 6 : 12; t < long - 3; t += 24) {
       const at = out => sideways ? [b.x0 + t, (s > 0 ? b.z1 : b.z0) + s * out] : [(s > 0 ? b.x1 : b.x0) + s * out, b.z1 - t], [x, z] = at(0.4), next = site.ground(...at(1)), curve = level.curves.some(c => { const [u, v] = c.turned ? [z, x] : [x, z]; return (u - c.at) * c.side > -1 && Math.abs(u - c.at) < c.reach + 1 && v > c.from - 1 && v < c.to + 1 })
       if (curve || level.hooks.some(h => Math.hypot(h.x - x, h.z - z) < 9) || next !== null && next > b.y - 3 || site.offRoute(x, z) < 3.5) continue
+      if (place.lamp) { place.lamp(k, group(root, x, b.y, z, 0, sideways ? PI / 2 : 0)); continue }
       put(root, cube(0.8, 0.4, 0.8), M('navy'), x, b.y - 0.21, z); put(root, turn([[0.34, 0], [0.3, 0.25], [0.12, 0.5], [0.1, 0.9], [0.075, 5]], 14), M('navy'), x, b.y, z)
       const g = group(root, x, b.y, z, 0, sideways ? PI / 2 : 0); rod(g, [-0.75, 4.6, 0], [0.75, 4.6, 0], 0.055, M('navy'))
       for (const i of [-1, 0, 1]) { put(g, ball(0.27, 20), lit('lamp'), i * 0.75, i ? 4.98 : 5.35, 0); put(g, k.cone(0.17, 0.2, 12), M('navy'), i * 0.75, i ? 5.3 : 5.68, 0) }
@@ -62,6 +76,14 @@ export function buildCourse(k, site, place) {
   }
 
   for (const p of level.posts) (p.look === 'Treat' ? place.treat : place.keep)(k, p, under(p.x, p.z, p.top))
+
+  // Arrows move along a belt as fast as it does. They keep to its top, so its edges are only trimmed.
+  for (const b of level.belts) {
+    const w = b.x1 - b.x0, d = b.z1 - b.z0, [across, long] = b.turned ? [d, w] : [w, d], x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, g = new T.PlaneGeometry(across, long), uv = g.attributes.uv, way = Math.sign(b.push), p = group(root, x, b.y, z, 0, b.turned ? (way > 0 ? -PI / 2 : PI / 2) : way > 0 ? PI : 0)
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - 0.5) * across, uv.getY(i) * long)
+    put(p, g.rotateX(-PI / 2), M('navy', 'belt', { b: 'yellow', s: Math.abs(b.push) }), 0, 0.02, 0)
+    for (const s of [-1, 1]) { put(p, cube(0.24, 0.1, long), M('teal'), s * (across / 2 - 0.12), 0.05, 0); put(p, cyl(0.07, 0.07, across, 12), M('cream'), 0, 0.02, s * (long / 2 - 0.07), 0, 0, PI / 2) }
+  }
 
   // The start, the save points and the finish are drawn across whatever deck the route crosses there.
   const flat = (a, deep, ahead, m, h) => put(root, new T.PlaneGeometry(a.wide, deep).rotateX(-PI / 2), m, a.x + h.x * ahead, a.y + 0.015, a.z + h.z * ahead, 0, a.turn), checks = s => M('cream', 'check', { b: 'navy', s })
@@ -93,9 +115,16 @@ export function buildCourse(k, site, place) {
     return drum
   })
 
+  const poppers = level.poppers.map(p => {
+    const g = group(root, p.x, p.y, p.z), r = p.radius, h = p.high
+    put(root, ring(r + 0.22, 0.07, 36), rock(9), p.x, p.y + 0.02, p.z, PI / 2); put(root, cyl(r + 0.1, r + 0.1, 0.02, 36), M('navy'), p.x, p.y + 0.012, p.z)
+    put(g, cyl(r, r, h, 32), rock(2.5), 0, -h / 2, 0); put(g, cyl(r * 0.72, r * 0.72, 0.04, 28), lit('rockB'), 0, 0.005, 0); put(g, ball(0.22, 14), lit('rockA'), 0, 0.02, 0, 0, 0, 0, 1, 0.4, 1)
+    Object.assign(g.userData, { y: p.y, high: h }); return g
+  })
+
   // Hooks hang from small balloons, so nothing solid has to hold them up.
   for (const h of level.hooks) {
-    const g = group(root, h.x, h.y, h.z); put(g, ring(0.42, 0.11, 26), lit('yellow')); k.rod(g, [0, 0.42, 0], [0, 1.5, 0], 0.04, M('navy')); put(g, turn([[0.16, 1.5], [0.5, 1.95], [1.05, 2.9], [0.95, 3.7], [0, 4.15]], 24), M('teal', 'gore', { b: 'cream', s: 5 })); put(g, cube(0.36, 0.22, 0.36), M('navy'), 0, 1.5, 0)
+    const g = group(root, h.x, h.y, h.z); put(g, ring(0.42, 0.11, 26), lit('yellow')); if (place.hook) { place.hook(k, g); continue } k.rod(g, [0, 0.42, 0], [0, 1.5, 0], 0.04, M('navy')); put(g, turn([[0.16, 1.5], [0.5, 1.95], [1.05, 2.9], [0.95, 3.7], [0, 4.15]], 24), M('teal', 'gore', { b: 'cream', s: 5 })); put(g, cube(0.36, 0.22, 0.36), M('navy'), 0, 1.5, 0)
   }
 
   for (const p of level.props) {
@@ -103,5 +132,5 @@ export function buildCourse(k, site, place) {
     if (p.kind === 'Arch') { g.position.y = under(p.x, p.z); put(g, ring(6.8, 0.5, 60, PI), glossy('yellow')); for (let i = 0; i <= 12; i++) { const a = PI * i / 12; put(g, ball(0.32, 16), lit('lamp'), Math.cos(a) * 6.8, Math.sin(a) * 6.8, 0.52) } }
     else { g.position.y = site.floor; (p.kind === 'Tower' ? place.tower : place.wheel)(k, g) }
   }
-  return { rafts, spinners, rollers }
+  return { rafts, spinners, rollers, poppers }
 }

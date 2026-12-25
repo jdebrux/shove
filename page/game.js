@@ -50,7 +50,7 @@ function choose(next) {
   // The last few worlds are kept, so switching back is instant.
   worlds.delete(key); worlds.set(key, view); screen.scene.add(view.root)
   for (const [k, w] of worlds) { w.root.visible = w === view; if (worlds.size > 4 && w !== view) { w.dispose(); worlds.delete(k) } }
-  chase.lens.far = view.reach; chase.sea = level.sea; applyScheme(scheme)
+  chase.lens.far = view.reach; chase.sea = level.sea; applyScheme(scheme, view.space)
   for (const k of ['course', 'place', 'scheme', 'gear']) document.querySelectorAll(`[data-${k}]`).forEach(b => b.setAttribute('aria-pressed', b.dataset[k] === String(pick[k])))
   $('about').textContent = GEAR[pick.gear].about
   try { localStorage.pierPick = JSON.stringify(pick) } catch {}
@@ -85,7 +85,7 @@ function hear(event) {
   const { cue, who, x, y, z, force } = event, mine = who === game.me, me = game.race.racers[game.me], near = Math.hypot(x - me.x, z - me.z) < 14
   if (cue === CUE.JUMPED) { puff(x, y + 0.1, z, 3, 1.4, 0.7); if (mine) sound.play('jump') }
   if (cue === CUE.LANDED) { poses[who].squash = force; if (force > 0.4) { puff(x, y + 0.1, z, 4, 1.8, 0.8); if (mine) sound.play('land') } }
-  if (cue === CUE.SPLASHED) { puff(x, game.course.level.sea - 0.2, z, 9, 6, 1.6); if (near) sound.play('splash') }
+  if (cue === CUE.SPLASHED) { puff(x, game.course.level.sea - 0.2, z, 9, 6, 1.6); if (near) sound.play(game.view.fall.sound) }
   if (cue === CUE.KNOCKED) { puff(x, y + 1, z, 5, 3, 0.8); if (near) sound.play('hit') }
   if (cue === CUE.SWUNG && mine) sound.play('swing')
   if (cue === CUE.SAVED && mine) sound.play('save')
@@ -144,6 +144,7 @@ function draw(t) {
   const { race, view, me: ME, playing } = game, { rollers, rafts } = game.course.level, running = playing && !race.racers[ME].finish
   view.spinners.forEach((g, i) => g.rotation.set(0, turning(race.spinners[i], t), Math.PI / 2))
   view.rollers.forEach((g, i) => { g.position.x = between(race.rollers[i], t); g.rotation.z = -g.position.x / rollers[i].radius })
+  view.poppers.forEach((g, i) => { const up = race.poppers?.[i] ? between(race.poppers[i], t) : 0; g.visible = up > 0; g.position.y = g.userData.y + up * g.userData.high })
   view.rafts.forEach((g, i) => { const d = between(race.rafts[i], t), r = rafts[i]; g.position.x = r.x + (r.turned ? 0 : d); g.position.z = r.z + (r.turned ? d : 0) })
   view.gates.forEach((g, i) => g.draw(race.gates[i], race, poses, running ? ME : null, chase.lens, game.time, t))
   poses.forEach((p, i) => {
@@ -162,7 +163,7 @@ function draw(t) {
 
 function banner(me) {
   const { race } = game, holding = race.gates.find(g => g.holder === game.me)
-  const text = race.countdown > 0 ? String(Math.ceil(race.countdown)) : race.clock < 0.7 ? 'Go!' : me.out > 0 ? 'Splash!' : holding ? String(Math.ceil(holding.left)) : ''
+  const text = race.countdown > 0 ? String(Math.ceil(race.countdown)) : race.clock < 0.7 ? 'Go!' : me.out > 0 ? game.view.fall.word : holding ? String(Math.ceil(holding.left)) : ''
   const now = { big: text, pos: place(order().indexOf(me) + 1), clock: (me.finish || race.clock).toFixed(1), ...game.mode.banner?.(me) }
   for (const id in now) if ($(id).textContent !== now[id]) $(id).textContent = now[id]
 }

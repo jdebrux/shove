@@ -60,6 +60,16 @@ pub fn race_floor(handle: u64, x: f32, z: f32) -> f32 {
     if w.gate_top(x, z) > w.level.ground(x, z).y { std.f32.max(w.level.ground(x, z).y, w.level.tops(x, z)) } else { w.floor(x, z).y }
 }
 
+/// Writes how far out of the ground each popper is, from 0 to 1, and returns how many there are.
+@export("race_pops")
+pub fn race_pops(handle: u64, mut out: [f32]) -> u32 {
+    let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return 0 }
+    defer { std.hot.box_put<rules.World>(handle, move w) }
+    let at: u64 = 0
+    for k in 0..w.level.poppers.len() { put(mut out, mut at, w.pop_at(k, 0.0)) }
+    at.to_u32()
+}
+
 @export("race_print")
 pub fn race_print(handle: u64) -> u32 {
     let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return 0 }
