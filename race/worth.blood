@@ -1,0 +1,64 @@
+/// Races the same seeds with and without gear, to see what each piece is worth. Each race prints one line.
+namespace race
+
+/// Nobody may take longer than this many ticks.
+const LIMIT: u32 = 24000
+
+/// `alone GEAR PLAN SEED TICKS FALLS` is a race against nobody. `PLAN` is the hundredth of the way round where the gear goes for good.
+/// `crowd GEAR PLAN SEED TICKS FALLS` is the same with five rivals, who cannot take it before then.
+/// `pack SEED` is a whole race: each racer's ticks and falls, then thefts, gear won back, seconds until it was, and where each fall was.
+pub fn weigh(level: rules.Level, races: u32) needs { std.sys.Stdio } {
+    for seed in 1..=races {
+        for (gear, name) in [(rules.Gear.Plank, "plank"), (rules.Gear.Grapple, "grapple")] {
+            for plan in [100u32, 0, 33, 67] {
+                for total in [1u32, 6] {
+                    let w = rules.World.new(level.clone(), seed, 0, total)
+                    let long = w.miles[w.level.finish.to_u64()]
+                    let mine = rules.Slot { gear, owner: 0 }
+                    let none = rules.Slot {}
+                    for i in 0..w.racers.len() { if i > 0 || plan > 0 { w.equip(i, if i % 2 == 0 { gear } else if gear == rules.Gear.Plank { rules.Gear.Grapple } else { rules.Gear.Plank }) } else { w.racers[0].pack = [none, none] } }
+                    while w.racers[0].finish == 0 && w.clock < LIMIT {
+                        w.step()
+                        let keeps = plan == 100 || w.racers[0].along < long * plan.to_f32() * 0.01
+                        if !keeps { w.racers[0].pack = [none, none]; w.planks.retain({ p => p.who != 0 }) } else if w.racers[0].holds(gear) == 2 { w.racers[0].pack[0] = mine }
+                        w.racers[0].pack[1] = none
+                        w.loose.retain({ g => g.owner != 0 })
+                    }
+                    say("${if total == 1 { "alone" } else { "crowd" }} $name $plan $seed ${w.racers[0].finish} ${w.racers[0].falls}\n")
+                }
+            }
+        }
+        whole(level, seed)
+    }
+}
+
+/// A person who plays as well as the best rival, against five others. Rivals ease off or dig in for people, so this is what a player meets.
+priv fn whole(level: rules.Level, seed: u32) needs { std.sys.Stdio } {
+    let w = rules.World.new(level.clone(), seed, 1, 6)
+    w.equip(0, if seed % 2 == 0 { rules.Gear.Plank } else { rules.Gear.Grapple })
+    let gone: Vec<u32> = [0 for _ in w.racers]
+    let thefts: u32 = 0
+    let back: u32 = 0
+    let waited: u32 = 0
+    let falls = ""
+    while w.clock < LIMIT {
+        w.think(0)
+        w.racers[0].boost = 1.0
+        w.step()
+        let done = true
+        for r in w.racers { if r.finish == 0 { done = false } }
+        for e in w.events {
+            let who = e.who.to_u64()
+            if e.cue == rules.SPLASHED { let r = w.racers[who]; falls.push(" ${r.along.to_u32()}") }
+            if e.cue == rules.TOOK {
+                let owner = e.force.to_u64()
+                if owner != who { thefts += 1; if gone[owner] == 0 { gone[owner] = w.clock + 1 } } else if gone[owner] > 0 { back += 1; waited += w.clock + 1 - gone[owner]; gone[owner] = 0 }
+            }
+            if e.cue == rules.HOME { gone[who] = 0 }
+        }
+        if done { break }
+    }
+    say("pack $seed")
+    for r in w.racers { say(" ${r.finish}/${r.falls}") }
+    say(" ; $thefts $back $waited ;$falls\n")
+}

@@ -71,6 +71,21 @@ priv fn World.detour(w: World, i: u64, mut r: Racer) -> Option<Wish> {
     .Some(wish)
 }
 
+/// On a long course gear is worth fighting for, so a rival who has been robbed goes for the thief when they are close.
+/// Returns the thief's number, or one past the last racer if there is nobody to go for.
+const LONG: f32 = 400.0
+const GRUDGE: f32 = 7.0
+priv fn World.grudge(w: World, i: u64, r: Racer) -> u64 {
+    let nobody = w.racers.len()
+    if w.miles[w.level.finish.to_u64()] < LONG || !r.on || r.finish > 0 || r.way > 0 { return nobody }
+    for j in 0..nobody {
+        let o = w.racers[j]
+        if j == i || o.finish > 0 || o.out > 0.0 || o.stun > 0.0 || std.f32.hypot(o.x - r.x, o.z - r.z) > GRUDGE || std.f32.abs(o.y - r.y) > 1.0 { continue }
+        for s in o.pack { if s.gear != Gear.None && s.owner.to_u64() == i && !s.down && std.f32.abs(w.floor((r.x + o.x) * 0.5, (r.z + o.z) * 0.5).y - r.y) < 1.0 { return j } }
+    }
+    nobody
+}
+
 pub fn World.think(mut w: World, i: u64) {
     let r = w.racers[i]
     let last = w.level.route.len() - 1
@@ -119,6 +134,8 @@ pub fn World.think(mut w: World, i: u64) {
             if !g.gone && far < near && gx * dx + gz * dz > -2.0 && (g.from.to_u64() != i || g.age > 1.2) && std.f32.abs(w.floor(g.x, g.z).y - r.y) < STEP && std.f32.abs(w.floor(r.x + gx * 0.5, r.z + gz * 0.5).y - r.y) < STEP { near = far; tx = g.x; tz = g.z }
         }
     }
+    let foe = w.grudge(i, r)
+    if foe < w.racers.len() && r.on && next > 9.0 { tx = w.racers[foe].x + w.racers[foe].vx * 0.2; tz = w.racers[foe].z + w.racers[foe].vz * 0.2 }
     let ex = tx - r.x
     let ez = tz - r.z
     let e = std.f32.max(std.f32.hypot(ex, ez), 0.001)
@@ -162,6 +179,8 @@ pub fn World.think(mut w: World, i: u64) {
     if !away && r.dodge <= 0.0 && w.rise(r, wish.x, wish.z, 1.2) > 1.8 { r.dodge = 0.45; r.dodge_way = if across > 0.0 { -1.0 } else { 1.0 } }
     if r.dodge > 0.0 { wish = Wish { x: -dz * r.dodge_way - dx * 0.15, z: dx * r.dodge_way - dz * 0.15 } }
 
+    if !stop { wish = w.mind_poppers(r, wish) }
+
     if (r.on || r.late > 0.0) && !stop {
         // Leave drops to the last moment, for the longest run-up.
         let edge = 0.3 + fast * 0.03
@@ -172,7 +191,7 @@ pub fn World.think(mut w: World, i: u64) {
             if w.roll() < r.skill - 0.14 { wish.jump = true }
         }
     }
-    if w.clock > 4 * TICKS && r.rest <= 0.0 && r.finish == 0 && w.roll() < (if free { 0.03 } else { 0.012 }) {
+    if w.clock > 4 * TICKS && r.rest <= 0.0 && r.finish == 0 && w.roll() < (if foe < w.racers.len() { 0.2 } else if free { 0.03 } else { 0.012 }) {
         let (fx, fz) = std.f32.sin_cos(r.face)
         for j in 0..w.racers.len() {
             let o = w.racers[j]
@@ -198,7 +217,7 @@ pub fn World.think(mut w: World, i: u64) {
     if r.idle > 7.0 && r.finish == 0 { wish.back = true }
     // Hesitate for a moment after a fall. Otherwise a rival can meet the same hazard at the same point of its turn for ever.
     if r.on { r.wait = std.f32.max(0.0, r.wait - DT) }
-    if r.wait > 0.0 { wish = Wish {} }
+    if r.wait > 0.0 { wish = Wish {} } else { wish = w.lean_on_belt(r, wish) }
     // Every jump is judged a little differently.
     if wish.jump { r.miss = (w.roll() - 0.5) * 4.0 * (1.15 - r.skill) }
     r.wish = wish

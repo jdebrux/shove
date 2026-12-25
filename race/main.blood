@@ -1,17 +1,22 @@
 /// `race LEVEL SEED TICKS` prints how a race between rivals went, and its fingerprint.
+/// `race worth LEVEL RACES` prints what gear is worth. test/worth.mjs reads it.
 namespace race
 
 struct Usage {}
 
+priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(line) ?? () }
+
 pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let args = std.os.args()
-    if args.len() < 3 { std.sys.Stdio.write_out("race LEVEL SEED TICKS\n") ?? (); return }
-    let bytes = std.sys.Fs.read_regular_bounded(args[0], 1_000_000) ?? std.bytes.Bytes.new()
-    let level = try { rules.Level.load(bytes.view_of())? } catch { rules.BadLevel { why } => { std.sys.Stdio.write_out("bad level: ${why}\n") ?? (); return } }
+    if args.len() < 3 { say("race LEVEL SEED TICKS\nrace worth LEVEL RACES\n"); return }
+    let worth = args[0] == "worth"
+    let bytes = std.sys.Fs.read_regular_bounded(if worth { args[1] } else { args[0] }, 1_000_000) ?? std.bytes.Bytes.new()
+    let level = try { rules.Level.load(bytes.view_of())? } catch { rules.BadLevel { why } => { say("bad level: ${why}\n"); return } }
+    if worth { weigh(level, std.num.parse_u32(args[2]) ?? 20); return }
     let w = rules.World.new(move level, std.num.parse_u32(args[1]) ?? 1, 0, 6)
     let ticks = std.num.parse_u32(args[2]) ?? 3600
     for _ in 0..ticks { w.step() }
-    std.sys.Stdio.write_out("${w.print()}") ?? ()
-    for r in w.racers { std.sys.Stdio.write_out(" ${r.finish}/${r.falls}/${r.shoves}") ?? () }
-    std.sys.Stdio.write_out("\n") ?? ()
+    say("${w.print()}")
+    for r in w.racers { say(" ${r.finish}/${r.falls}/${r.shoves}") }
+    say("\n")
 }
