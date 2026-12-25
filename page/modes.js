@@ -1,5 +1,6 @@
 // The ways to play. To add one, write a file in modes/ and list it here. The page opens on the first.
 import race from './modes/race.js'
+import online from './modes/online.js'
 
 /**
  * A mode has an `id`, a `name` for its button, and `go`, the words on the button that starts it. The rest is optional:
@@ -14,4 +15,4 @@ import race from './modes/race.js'
  * - `live`: true if the race cannot be frozen.
  * - `link(name, value)`: called for `#name=value` in the address. Returns true if it is for this mode.
  */
-export const MODES = [race]
+export const MODES = [race, online]

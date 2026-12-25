@@ -34,6 +34,8 @@ const REFUSED: u8 = 3
 const GO: u8 = 4
 /// How many ticks early the page's last wish was, or 127 if there is nothing new to say. Then more of the tape.
 const TAPE: u8 = 5
+/// Nothing has happened. A page cannot see a ping, so this shows it that the server is still there.
+const CALM: u8 = 6
 
 // Why not. The page has words for each.
 const WRONG: u8 = 1
@@ -438,6 +440,8 @@ pub fn Server.tidy(mut s: Server, mut poll: std.sys.Poller, now: u64) needs { st
         if s.conns[i].talks && !s.conns[i].asked && !waiting && now > s.conns[i].heard + ASKS {
             s.conns[i].asked = true
             write_frame(mut s.conns[i].outbox, PING, 0)
+            write_frame(mut s.conns[i].outbox, BINARY, 1)
+            s.conns[i].outbox.push_byte(CALM)
             s.flush(mut poll, i, now)
         }
     }

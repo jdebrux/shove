@@ -5,6 +5,7 @@
   "scripts": {
     "build": "./build.sh",
     "start": "node test/serve.mjs",
+    "online": "./build.sh && exec build/online build/site 4174",
     "test": "./test/all.sh"
   },
   "devDependencies": {

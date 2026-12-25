@@ -44,3 +44,24 @@ pub fn net_spots(handle: u64, mut out: [f32]) {
 pub fn net_pack(x: f32, z: f32, press: u32) -> u32 {
     rules.Wish { x, z, jump: press & 1 != 0, shove: press & 2 != 0, back: press & 4 != 0, left: press & 8 != 0, right: press & 16 != 0 }.pack()
 }
+
+/// What a rival's brain would wish for in someone's place, packed. The checks play with it.
+/// `brain` is a race of its own on the same level, which remembers what the rival was up to between ticks.
+@export("net_think")
+pub fn net_think(brain: u64, race: u64, who: u32) -> u32 {
+    let i = who.to_u64()
+    if brain == race { return 0 }
+    let .Some(a) = std.hot.try_box_take<rules.World>(race) else { return 0 }
+    defer { std.hot.box_put<rules.World>(race, move a) }
+    let .Some(b) = std.hot.try_box_take<rules.World>(brain) else { return 0 }
+    defer { std.hot.box_put<rules.World>(brain, move b) }
+    if i >= a.racers.len() || i >= b.racers.len() { return 0 }
+    let was = b.racers[i]
+    b.become(a)
+    // Rivals think again once they are back at a save point, which is when nobody can touch them for longest.
+    if b.racers[i].safe < 2.5 {
+        b.racers[i] = rules.Racer { dodge: was.dodge, dodge_way: was.dodge_way, hop: was.hop, miss: was.miss, best: was.best, idle: was.idle, wait: was.wait, way: was.way, step: was.step, tried: was.tried, gate: was.gate, spite: was.spite, lean: was.lean, stay: was.stay, ..b.racers[i] }
+    }
+    b.think(i)
+    b.racers[i].wish.pack()
+}

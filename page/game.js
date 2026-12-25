@@ -176,7 +176,7 @@ function frame(now) {
   screen.tune(real, now, chase.lens)
   if (game.mode.frame?.(dt)) return
   if (!game.paused) {
-    game.time += dt; bank += dt
+    game.time += dt; bank += dt * (game.race.pace ?? 1)
     while (bank >= TICK) { bank -= TICK; step() }
     if (!game.playing && game.race.racers.every(r => r.finish)) menu()
     const { race } = game, t = bank / TICK, me = race.racers[game.me]

@@ -77,7 +77,7 @@ export class Room {
 }
 
 /** The furthest to guess ahead of the server, and the most ticks to replay in one go. */
-const AHEAD = 45, AT_ONCE = 600
+const AHEAD = 45, AT_ONCE = 2400
 /** A sound or puff that this page can foresee. News waits until it is certain, because taking it back would be confusing. */
 const SURE = new Set([CUE.DROPPED, CUE.TOOK, CUE.HOME, CUE.BOLTED, CUE.FREED, CUE.FINISHED]), foreseen = (e, me) => !SURE.has(e.cue) && (e.cue !== CUE.YANKED || e.who === me)
 /** Two of the same thing this many ticks apart are one thing, seen a little differently after going back. */
@@ -171,7 +171,7 @@ export function follow(course, room, on = {}) {
       said = said.filter(s => s.tick > known - 60)
     }
     // Once a race is over, this page runs on alone behind the result.
-    let more = over ? 1 : tick - known >= AHEAD ? 0 : tick === known ? usual : 1 + hurry()
+    let more = over ? 1 : tick - known >= AHEAD ? 0 : tick === known ? Math.round(usual) : 1 + hurry()
     if (!over && more) usual += (tick + more - known - usual) * 0.02
     for (; more > 0; more--) {
       tick++
@@ -190,5 +190,6 @@ export function follow(course, room, on = {}) {
     race.lead = tick - known; race.signal = room.lost || silent > 90 ? 'lost' : silent > 24 || usual > 22 ? 'weak' : 'good'
   }
   race.close = () => { agreed.close(); close() }
-  return Object.assign(race, { restart, pace: 1, lead: 0, signal: 'good', back: { ticks: 0, ms: 0 }, get over() { return over }, get known() { return known } })
+  Object.defineProperties(race, { over: { get: () => over }, known: { get: () => known } })
+  return Object.assign(race, { restart, pace: 1, lead: 0, signal: 'good', back: { ticks: 0, ms: 0 } })
 }
