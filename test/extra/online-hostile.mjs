@@ -43,6 +43,10 @@ await wait(400); assert.equal(friends[0].room.lead, lead); assert.equal(friends[
 const stolen = await good(); stolen.frame([3, 1, ...crypto.randomBytes(16), ...text(room.code)]); assert.deepEqual(await told(stolen), [3, 5], 'a wrong secret opens nothing')
 liar.frame([4, 7]); await liar.shut(); await until('the liar to be gone', () => !friends[0].room.people[4].here)
 
+// The liar pressed every button at once, which nobody else does.
+const pressed = new Set(), { tape, size } = friends[0].room.story; for (let at = 0; at < size;) { const mark = tape[at++]; if (mark >= 128) { at += mark === 128 ? 4 : 0; continue } for (let i = 0; i < 6; i++) if (mark >> i & 1) { if ((tape[at + 2] & 31) === 31) pressed.add(i); at += 3 } }
+assert.deepEqual([...pressed], [4], 'a wish counts only for whoever sent it')
+
 // Guessing codes: five tries each, then everyone who guesses has to wait, however many connections they use.
 const guess = async () => { const r = await good(), said = []; for (let i = 0; i < 9 && r.open; i++) { r.got = Buffer.alloc(0); r.frame([2, 1, 1, ...text(Array.from({ length: 8 }, () => 'ABCDEFGH'[Math.random() * 8 | 0]).join(''))]); await until('no', () => r.got.length >= 4 || !r.open, 3000); if (r.got.length >= 4) said.push(r.got[3]) } return said }
 assert.deepEqual(await guess(), [1, 1, 1, 1, 4]); const many = (await Promise.all(Array.from({ length: 30 }, guess))).flat(); assert.ok(many.filter(w => w === 1).length < 60, `${many.filter(w => w === 1).length} guesses in a moment`)

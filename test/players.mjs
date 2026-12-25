@@ -24,7 +24,7 @@ export class Player {
       const w = this.pilot ? this.pilot(race) : rules.net_think(this.brain.handle, race.handle, room.seat); race.wish(room.seat, ((w & 255) - 128) / 127, ((w >> 8 & 255) - 128) / 127, { jump: w >> 16 & 1, shove: w >> 17 & 1, back: w >> 18 & 1, left: w >> 19 & 1, right: w >> 20 & 1 })
     }
     race.step(); this.events.push(...race.events); this.each?.(race)
-    if (race.over && !this.ended) { this.ended = true; this.ends.push({ race: room.story.number, print: race.truth.print(), known: race.known, finish: (race.truth.read(), race.truth.racers.map(r => Math.round(r.finish * 60))) }) }
+    if (race.over && !this.ended) { this.ended = true; this.last = this.events.length; this.ends.push({ race: room.story.number, print: race.truth.print(), known: race.known, finish: (race.truth.read(), race.truth.racers.map(r => Math.round(r.finish * 60))) }) }
   }
   stop() { clearInterval(this.timer); this.room.shut() }
 }
