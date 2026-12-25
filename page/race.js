@@ -13,12 +13,13 @@ export async function loadRules(wasmUrl) {
   const { instance } = await WebAssembly.instantiate(await fetchBytes(wasmUrl), { env: {} }), rules = instance.exports
   rules.__wasm_call_ctors?.()
   const give = size => Number(rules.blood_alloc(size, 16)), out = give(ROOM * 4)
+  /** Lends some memory to `use`, and takes it back. A page can load any number of levels, so none of it MUST be kept. */
+  const lend = (size, use) => { const at = give(size); try { return use(at) } finally { rules.blood_free(at, 16) } }
   const load = bytes => {
-    const at = give(bytes.length); new Uint8Array(rules.memory.buffer).set(bytes, at)
-    const start = options => new Race(rules, at, bytes.length, out, options), trial = start({ seed: 1, people: 0, total: 1 })
+    const start = options => lend(bytes.length, at => { new Uint8Array(rules.memory.buffer).set(bytes, at); return new Race(rules, at, bytes.length, out, options) })
     // The page draws the level the rules accepted, and never reads the file itself.
-    const size = rules.race_level(trial.handle, 0, 0), room = give(size); rules.race_level(trial.handle, room, size)
-    const level = JSON.parse(new TextDecoder().decode(new Uint8Array(rules.memory.buffer, room, size))); trial.close()
+    const trial = start({ seed: 1, people: 0, total: 1 }), size = rules.race_level(trial.handle, 0, 0)
+    const level = JSON.parse(lend(size, room => { rules.race_level(trial.handle, room, size); return new TextDecoder().decode(new Uint8Array(rules.memory.buffer, room, size)) })); trial.close()
     return { level, start }
   }
   return { bytes: load, url: async address => load(await fetchBytes(address)), rules, give }

@@ -8,7 +8,7 @@ pub fn race_open(level: [u8], seed: u32, people: u32, total: u32) -> u64 {
 }
 
 @export("race_close")
-pub fn race_close(handle: u64) { let _ = std.hot.try_box_take<rules.World>(handle) }
+pub fn race_close(handle: u64) { let _ = std.hot.try_box_drop<rules.World>(handle) }
 
 /// Says what a person wants to do. The bits of `press` are jump, shove, back, and the gear in the left and right slots.
 @export("race_wish")
