@@ -122,6 +122,32 @@ export default {
     const half = pier(); half.route[0].x = 400; await page.evaluate(v => { location.hash = 'level=' + v }, packed(half)); await page.waitForSelector('#d-guest'); assert.ok(!await page.isVisible('#d-play'), 'nobody can play an unfinished course'); await page.click('#d-change'); await page.click('[data-tab=course]'); assert.match(await page.textContent('#d-wrong'), /The start is over the water/)
     assert.deepEqual(wrong.filter(w => !/ERR_|Failed to load/.test(w)), [])
   },
+  /** What helps a newcomer: the first steps, mending a gate, sending rivals round, and getting a deleted course back. */
+  async 'make-help'() {
+    const { page, wrong, snap } = await make(), hint = () => page.textContent('#d-hint'), tab = id => page.click(`[data-tab=${id}]`)
+    assert.match(await hint(), /Step 1 of 4/); await page.click('[data-part=rafts]'); await page.click('#d-end'); assert.match(await hint(), /Step 2 of 4/); let l = await level(page); const bar = l.spinners[0]; await see(page, bar.x, bar.z); await page.mouse.click(...await spot(page, bar.x, bar.z)); assert.deepEqual(await picked(page), ['spinners:0']); await page.click('#d-pick >> text=Slow')
+    assert.match(await hint(), /Step 3 of 4/); await tried(page, what => page.click(what === 'test' ? '#d-test' : '#menu')); assert.match(await hint(), /Step 4 of 4/); await page.click('#d-skip'); assert.ok(await page.isHidden('#d-hint')); await page.click('[aria-label="Done with this"]')
+    // Rivals go round in the background. The page stays quick, and what happened is told in words and marked on the course.
+    await tab('course'); await page.evaluate(() => { globalThis.slow = 0; let last = performance.now(); const f = now => { slow = Math.max(slow, now - last); last = now; shove.mode.desk.halt && requestAnimationFrame(f) }; requestAnimationFrame(f) }); await page.click('#d-send')
+    await page.waitForFunction(() => /got to the finish/.test(document.getElementById('d-tale')?.textContent), null, { timeout: 60000 }); assert.match(await page.textContent('#d-tale'), /All 48 rivals got to the finish\. It takes them about \d+ seconds/); assert.ok(await page.locator('.d-mark').count() > 0, 'falls are marked'); assert.match(await page.locator('.d-mark').first().getAttribute('aria-label'), /Rivals fell here \d+ times/); await snap('make-rivals')
+    const slow = await page.evaluate(() => globalThis.slow); assert.ok(slow < 250, `the page stopped for ${slow | 0} ms`)
+    // A gate across a plain floor has no way round, so the editor offers to make one.
+    await page.click('#d-mine'); await page.click('#d-blank'); await tab('ground'); await page.click('[data-part=deck]'); await see(page, 0, -14, 50); const [ax, ay] = await spot(page, -6, -14), [bx, by] = await spot(page, 6, -34); await page.mouse.move(ax, ay); await page.mouse.down(); await page.mouse.move(bx, by, { steps: 5 }); await page.mouse.up()
+    await page.evaluate(() => { const { desk } = shove.mode; desk.change({ ...desk.level, steps: desk.level.steps.map(s => s.kind === 'finish' ? { ...s, z: -30 } : s) }, []) }); await tab('danger'); await page.click('[data-part=gate]'); await see(page, 0, -16); await page.mouse.click(...await spot(page, 0, -16)); await tab('course'); assert.match(await page.textContent('#d-wrong'), /can be held shut, so there has to be another way/); await snap('make-gate')
+    await page.click('[data-act=mend]'); assert.equal(await page.textContent('#d-wrong h3'), 'No problems found'); l = await level(page); assert.equal(l.detours.length, 1); assert.equal(await finishes(page), 6)
+    // The way round can be pulled somewhere else, once a step is picked.
+    await see(page, 0, -10, 45); await page.waitForTimeout(400); await page.click('.d-finish', { force: true }); await page.waitForSelector('.d-pull'); const pull = await page.locator('.d-pull').first().boundingBox(), [tx, ty] = await spot(page, -4, -8); await page.mouse.move(pull.x + pull.width / 2, pull.y + pull.height / 2); await page.mouse.down(); await page.mouse.move(tx, ty, { steps: 6 }); await page.mouse.up()
+    l = await level(page); const bend = l.steps.find(s => s.kind === 'bend'); assert.ok(bend, 'pulling the line adds a place to go through'); assert.ok(l.route.some(p => Math.hypot(p.x - bend.x, p.z - bend.z) < 1), 'and the way round goes there')
+    // Copies, and courses deleted by mistake.
+    const names = () => page.$$eval('dialog .d-course .d-go', all => all.map(b => b.firstChild.textContent)); await tab('course'); await page.click('#d-mine'); assert.equal((await names()).length, 2); await page.click('[aria-label="Copy My course 2"]'); assert.equal((await names()).length, 3)
+    await page.click('[aria-label="Delete My course 2"]'); assert.ok(!(await names()).includes('My course 2')); await page.click('#d-back'); assert.ok((await names()).includes('My course 2')); await page.click('dialog >> text="My course 2"'); assert.deepEqual(await level(page), l, 'it came back whole')
+    await page.reload(); await ready(page); await page.click('[data-mode=make]'); await page.click('#play'); assert.ok(await page.isHidden('#d-hint'), 'the first steps are shown once'); assert.deepEqual(wrong, [])
+  },
+  /** With less motion, the view jumps and nothing drifts. */
+  async 'make-calm'() {
+    const { page, wrong } = await make({ reducedMotion: 'reduce' }), stage = () => page.evaluate(() => { const { eye, time } = shove.mode.desk.stage; return { ...eye, time } }), frames = n => page.evaluate(n => new Promise(done => { const f = () => n-- ? requestAnimationFrame(f) : done(); f() }), n)
+    await page.click('[aria-label="See the whole course"]'); await frames(2); const a = await stage(); await page.click('[aria-label="Turn the view"]'); await frames(2); const b = await stage(); await frames(5); const c = await stage(); assert.notEqual(a.yaw, b.yaw); assert.deepEqual(b, c, 'it does not glide'); assert.deepEqual(wrong, [])
+  },
   /** Building, testing and coming back with a gamepad alone. */
   async 'make-pad'() {
     const { page, wrong } = await make(); await page.evaluate(() => { globalThis.pad = { axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) }; navigator.getGamepads = () => [globalThis.pad] })

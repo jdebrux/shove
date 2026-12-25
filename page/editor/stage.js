@@ -112,7 +112,7 @@ export class Stage {
     Object.assign(eye, was); this.look({ far }, now)
   }
   frame(dt) {
-    const { eye, goal } = this, k = 1 - Math.exp(-14 * dt); goal.yaw += Math.round((eye.yaw - goal.yaw) / (2 * PI)) * 2 * PI
+    const { eye, goal } = this, k = calm ? 1 : 1 - Math.exp(-14 * dt); goal.yaw += Math.round((eye.yaw - goal.yaw) / (2 * PI)) * 2 * PI
     for (const n in eye) eye[n] += (goal[n] - eye[n]) * (Math.abs(goal[n] - eye[n]) < 1e-4 ? 1 : k)
     if (!calm) this.time += dt; if (this.wanted) this.redraw(); this.aim(); this.animate()
     this.grid.position.set(Math.round(eye.x), this.level + 0.04, Math.round(eye.z)); this.grid.scale.setScalar(eye.far * 6); GRID.uniforms.mid.value.set(eye.x, this.level, eye.z); GRID.uniforms.far.value = eye.far * 2.4; WAY.uniforms.t.value = this.time * 0.7 % 1
