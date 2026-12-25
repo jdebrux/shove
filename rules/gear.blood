@@ -294,8 +294,9 @@ pub fn World.move_gear(mut w: World) {
                 g.vy = 0.0
                 let v = if f.raft == NO_RAFT { 0.0 } else { w.raft_v[f.raft.to_u64()] }
                 let along = f.raft != NO_RAFT && w.level.rafts[f.raft.to_u64()].turned
-                g.vx = if along { 0.0 } else { v }
-                g.vz = if along { v } else { 0.0 }
+                let (bx, bz) = if f.raft == NO_RAFT { w.level.carry(g.x, g.y, g.z) } else { (0.0f32, 0.0f32) }
+                g.vx = if along { 0.0 } else { v + bx }
+                g.vz = if along { v } else { bz }
             }
             g.gone = g.y < w.level.sea || g.age > LOST_AFTER
             let near: f32 = 1.2

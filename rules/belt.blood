@@ -1,0 +1,42 @@
+/// Belts: flat ground that carries whoever stands on it.
+/// They move people and loose gear. They MUST NOT change how fast anyone runs on their own feet.
+namespace rules
+
+/// A belt on flat ground at `y`. It carries towards larger z at `push` metres a second, or smaller z if `push` is negative.
+/// A turned one carries along x.
+@derive(Copy, std.Json)
+pub struct Belt { pub x0: f32, pub x1: f32, pub z0: f32, pub z1: f32, pub y: f32, pub push: f32, pub turned: bool = false }
+
+/// The fastest a belt may go. Anyone running MUST be able to beat it.
+const MOST_PUSH: f32 = 6.0
+
+/// Whether a belt lies on ground that is flat and still, from corner to corner.
+pub fn Belt.lies(b: Belt, l: Level) -> bool {
+    let e: f32 = 0.05
+    for x in [b.x0 + e, (b.x0 + b.x1) * 0.5, b.x1 - e] {
+        for z in [b.z0 + e, (b.z0 + b.z1) * 0.5, b.z1 - e] { if std.f32.abs(l.ground(x, z).y - b.y) > 0.01 { return false } }
+    }
+    true
+}
+
+pub fn Belt.good(b: Belt) -> bool { let fast = std.f32.abs(b.push); fast >= 0.5 && fast <= MOST_PUSH }
+
+/// How fast the belt under a spot carries whatever is on it.
+pub fn Level.carry(l: Level, x: f32, y: f32, z: f32) -> (f32, f32) {
+    for b in l.belts {
+        if x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && std.f32.abs(y - b.y) < 0.3 { return if b.turned { (b.push, 0.0) } else { (0.0, b.push) } }
+    }
+    (0.0, 0.0)
+}
+
+/// Leans a rival's wish against a belt that would carry them off their line. A belt that helps is left to help.
+pub fn World.lean_on_belt(w: World, r: Racer, wish: Wish) -> Wish {
+    let (bx, bz) = w.level.carry(r.x, r.y, r.z)
+    if !r.on || (bx == 0.0 && bz == 0.0) { return wish }
+    let much = std.f32.hypot(wish.x, wish.z)
+    let help = if much > 0.05 { std.f32.max(0.0, (bx * wish.x + bz * wish.z) / much / much) } else { 0.0 }
+    let x = wish.x - (bx - wish.x * help) / TOP_SPEED
+    let z = wish.z - (bz - wish.z * help) / TOP_SPEED
+    let long = std.f32.max(1.0, std.f32.hypot(x, z))
+    Wish { x: x / long, z: z / long, ..wish }
+}

@@ -1,0 +1,78 @@
+/// Poppers: drums that jump out of the ground, over and over, and knock racers over.
+namespace rules
+
+/// It peeps out for a moment, jumps up to `high` metres above `y`, then drops again. `rate` and `phase` time it.
+@derive(Copy, std.Json)
+pub struct Popper { pub x: f32, pub z: f32, pub y: f32, pub radius: f32, pub rate: f32, pub phase: f32 = 0.0, pub high: f32 = 1.7 }
+
+/// How far out it peeps, as a warning. That much hurts nobody.
+const PEEP: f32 = 0.1
+
+pub fn Popper.good(p: Popper, l: Level) -> bool {
+    let e = p.radius
+    for (x, z) in [(0.0f32, 0.0f32), (e, 0.0), (-e, 0.0), (0.0, e), (0.0, -e)] { if std.f32.abs(l.ground(p.x + x, p.z + z).y - p.y) > 0.01 { return false } }
+    true
+}
+
+/// How far out of the ground a popper is `ahead` seconds from now, from 0 to 1. It is up for about a third of each turn.
+pub fn World.pop_at(w: World, k: u64, ahead: f32) -> f32 {
+    let p = w.level.poppers[k]
+    let (s, _) = std.f32.sin_cos((w.tick.to_f32() * DT + ahead) * p.rate + p.phase)
+    if s > 0.5 { std.f32.min(1.0, PEEP + (s - 0.5) * 4.0) } else if s > -0.35 { std.f32.min(PEEP, (s + 0.35) * 0.4) } else { 0.0 }
+}
+
+/// Knocks a racer up and away from any popper that has caught them. Feet above its top clear it.
+pub fn World.pop(mut w: World, i: u64) {
+    for k in 0..w.level.poppers.len() {
+        let p = w.level.poppers[k]
+        let r = w.racers[i]
+        let dx = r.x - p.x
+        let dz = r.z - p.z
+        let d = std.f32.hypot(dx, dz)
+        if d >= p.radius + BODY { continue }
+        let up = w.pop_at(k, 0.0)
+        if up <= PEEP || r.y >= p.y + p.high * up || r.y < p.y - 0.5 { continue }
+        // Straight on top of it, they go back the way they came.
+        let (hx, hz) = w.heading(r.leg)
+        let out = if d > 0.2 { (dx / d, dz / d) } else { (-hx, -hz) }
+        let _ = w.knock(i, out.0 * 6.0, out.1 * 6.0, 8.0, 0.7)
+    }
+}
+
+/// Steers a rival round a popper that will be up when they get there, or holds them back if there is no way round.
+pub fn World.mind_poppers(w: World, r: Racer, wish: Wish) -> Wish {
+    let much = std.f32.hypot(wish.x, wish.z)
+    if !r.on || much < 0.05 { return wish }
+    let ux = wish.x / much
+    let uz = wish.z / much
+    let out = wish
+    let next: f32 = 5.0
+    for k in 0..w.level.poppers.len() {
+        let p = w.level.poppers[k]
+        let dx = p.x - r.x
+        let dz = p.z - r.z
+        let far = dx * ux + dz * uz
+        let side = dx * uz - dz * ux
+        let wide = p.radius + BODY + 0.25
+        if far < -wide || far > next || std.f32.abs(side) > wide || std.f32.abs(p.y - r.y) > 1.0 { continue }
+        // Everyone misjudges some of them. Which ones depends on who they are and where they run.
+        if std.f32.rem_euclid(r.lane * 7.31 + k.to_f32() * 0.37 + r.save.to_f32() * 0.61, 1.0) > r.skill - 0.1 { continue }
+        let reach = std.f32.max(0.0, far - wide) / TOP_SPEED
+        let leave = std.f32.max(0.0, far + wide) / TOP_SPEED
+        let hit = false
+        for n in 0..5 { hit = hit || w.pop_at(k, reach + (leave - reach) * n.to_f32() * 0.25) > PEEP }
+        if !hit { continue }
+        next = far
+        let way: f32 = if side > 0.0 { -1.0 } else { 1.0 }
+        let turn = std.f32.max(0.35, 1.2 - far * 0.2)
+        let clear = w.floor(r.x + uz * way * 1.6, r.z - ux * way * 1.6).y > r.y - STEP && w.floor(p.x + uz * way * (wide + 0.4), p.z - ux * way * (wide + 0.4)).y > r.y - STEP
+        if clear { out = Wish { x: ux + uz * way * turn, z: uz - ux * way * turn, ..wish } } else {
+            let slow = std.f32.clamp((far - wide - 0.4) * 0.6, -0.4, 1.0)
+            out = Wish { x: ux * slow, z: uz * slow, ..wish }
+        }
+        let long = std.f32.max(1.0, std.f32.hypot(out.x, out.z))
+        out.x = out.x / long
+        out.z = out.z / long
+    }
+    out
+}

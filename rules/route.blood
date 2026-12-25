@@ -1,0 +1,34 @@
+/// Finding people who have left the way round. Gear skips part of it, and a shove can drop them to a part they had passed.
+namespace rules
+
+/// How badly a leg of the route fits where a racer stands: metres aside, and far more for being above or below it.
+/// Also how far along that leg they are.
+priv fn World.stray(w: World, k: u64, r: Racer) -> (f32, f32) {
+    let a = w.level.route[k]
+    let (dx, dz) = w.heading(k.to_u32())
+    let t = std.f32.clamp((r.x - a.x) * dx + (r.z - a.z) * dz, 0.0, w.miles[k + 1] - w.miles[k])
+    let x = a.x + dx * t
+    let z = a.z + dz * t
+    let y = w.level.ground(x, z).y
+    let off = std.f32.hypot(r.x - x, r.z - z)
+    (if y <= w.level.sea { off } else { off + 5.0 * std.f32.max(0.0, std.f32.abs(y - r.y) - 0.6) }, t)
+}
+
+/// Moves a racer to the leg they are standing on, if it is clearly not the one they were on. Returns how badly their leg fits.
+pub fn World.refind(w: World, mut r: Racer) -> f32 {
+    let (here, _) = w.stray(r.leg.to_u64(), r)
+    if here < 11.0 { return here }
+    let best = std.f32.min(5.0, here - 6.0)
+    let found = here
+    let was = r.along
+    for k in 0..w.level.route.len() - 1 {
+        let (s, t) = w.stray(k, r)
+        if s < best { best = s; found = s; r.leg = k.to_u32(); r.along = w.miles[k] + t }
+    }
+    if found < here {
+        r.best = r.along
+        r.idle = 0.0
+        if r.along < was { r.tried = 0 }
+    }
+    found
+}

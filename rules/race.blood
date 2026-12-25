@@ -220,10 +220,11 @@ pub fn World.floor(w: World, x: f32, z: f32) -> Floor {
     f
 }
 
-/// How fast the raft under a racer is carrying them.
+/// How fast the raft or belt under a racer is carrying them.
 priv fn World.ride(w: World, r: Racer) -> (f32, f32) {
     let f = w.floor(r.x, r.z)
-    if f.raft == NO_RAFT || r.y >= f.y + 0.4 { return (0.0, 0.0) }
+    if f.raft == NO_RAFT { return w.level.carry(r.x, r.y, r.z) }
+    if r.y >= f.y + 0.4 { return (0.0, 0.0) }
     let v = w.raft_v[f.raft.to_u64()]
     if w.level.rafts[f.raft.to_u64()].turned { (0.0, v) } else { (v, 0.0) }
 }
@@ -416,7 +417,8 @@ priv fn World.placed(mut w: World, i: u64, r: Racer) -> Racer {
         let off = std.f32.hypot(r.x - a.x - dx * t, r.z - a.z - dz * t)
         if off <= best { best = off; out.leg = k.to_u32(); out.along = w.miles[k] + t }
     }
-    if !r.on || best > 14.0 { return out }
+    if !r.on { return out }
+    if std.f32.min(best, w.refind(mut out)) > 14.0 { return out }
     for k in (r.save.to_u64() + 1)..w.level.route.len() {
         if out.along < w.miles[k] { break }
         if w.level.route[k].save { out.save = k.to_u32(); w.say(SAVED, i, r, 1.0) }
@@ -496,6 +498,7 @@ priv fn World.hazards(mut w: World, i: u64) {
             let _ = w.knock(i, (if c.turned { 0.0 } else { hard }) - hx * 2.0, (if c.turned { hard } else { 0.0 }) - hz * 2.0, 5.0, 0.7)
         }
     }
+    w.pop(i)
 }
 
 /// Moves a racer aside. A crowd MUST NOT squeeze anyone into something solid, or they would pop out on top of it.
