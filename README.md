@@ -44,7 +44,7 @@ npm run online   # builds, then plays at http://127.0.0.1:4174
 
 Choose **Online**, then **Make a room**. Send the link or the 8-letter code to up to five friends. Rivals fill the empty places. Whoever made the room chooses the course and starts. If they leave, the next person takes over.
 
-To try it alone, open the link in a second window. A window keeps its place in the room when it is reloaded or loses the network for up to 2 minutes, and a rival runs for it meanwhile.
+To try it alone, open the link in a second window, and keep both in view. A browser stops drawing a hidden page, so a rival runs for it until you look again. A window keeps its place in the room when it is reloaded or loses the network for up to 2 minutes, and a rival runs for it meanwhile.
 
 The server answers only to this computer. `build/online build/site 4174 https://example.org` also lets in pages from that address, for a proxy on this computer that passes them on. The proxy MUST add encryption.
 
