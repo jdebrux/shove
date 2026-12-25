@@ -10,6 +10,7 @@ panel.innerHTML = '<p id="trip-news" role="status" hidden></p><h2>Where to</h2><
 hud.innerHTML = `<div class="tide"><b></b><i class="track"><i class="fill"></i><i class="mark"></i><i class="mark"></i><i class="mark"></i></i></div><div class="carry">${'<span class="slot-loot"></span>'.repeat(MOST_HAUL)}<span class="shells"></span></div><div class="home"><svg viewBox="-12 -12 24 24" aria-hidden="true"><path d="M0-10 8 6 0 2-8 6Z" fill="currentColor"/></svg><span></span></div>`
 document.body.append(hud)
 
+const RACE = $('pitch').textContent, TRIP = 'Land on an island, fill your hands, and be back at the boat before the tide.'
 let offers = [], chosen = 0, reach = 1, until = 0, home = null, bring = { gear: 1, piece: null }, ended = false, island = null
 // What has been explained already. Each line is said once, ever.
 let told = {}; try { told = JSON.parse(localStorage.shoveTold || '{}') } catch {}
@@ -56,7 +57,7 @@ function drawHud() {
 }
 
 const RISE = ['The low sand is about to flood.', 'The tide will cover everything but the paths soon.', 'Last tide coming. Get back to the boat!']
-const name = i => lootName(game.race.pieces[i]), WHO = { Monkey: 'monkey', Goat: 'goat', Pot: 'thing in the pot' }
+const name = i => lootName(game.race.pieces[i]), WHO = { Monkey: 'A monkey', Goat: 'A goat', Pot: 'Something in a pot' }
 const MEET = { 1: ['monkey', 'That monkey wants what you are carrying. Run, or shove it first.'], 2: ['goat', 'Goats never move out of the way. Dodge round the end, or shove one off.'], 3: ['pot', 'Something lives in that pot. It jumps where you are heading, so change your mind.'] }
 
 /** Puts away everything that only a trip shows. */
@@ -67,15 +68,15 @@ function finish(trip) {
   const list = [...haul.map(l => `${lootName(l)} (${STRANGE[QUIRKS[l.quirk].strange].toLowerCase()})`), ...coins ? [plural(coins, 'shell', 'shells')] : []], text = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]
   if (!lost) trip.bank()
   const now = Math.min(5, 1 + (stash.now.hauls / 2 | 0)), gear = GEAR[bring.gear].name.toLowerCase()
-  game.end(lost ? 'The tide got you' : haul.length ? 'Home and dry!' : 'Home, empty-handed', `${lost ? text ? `The sea took ${text}. Your ${gear} is safe.` : `You had nothing to lose, and your ${gear} is safe.` : text ? `You brought home ${text}.` : 'There is always the next island.'}${now > was ? ` ${HARD[now]} islands are open now!` : ''}${stash.news && !lost ? ' ' + stash.news : ''}`)
+  game.end(lost ? 'The tide got you' : haul.length ? 'Home and dry!' : 'Empty-handed', `${lost ? text ? `The sea took ${text}. Your ${gear} is safe.` : `You had nothing to lose, and your ${gear} is safe.` : text ? `You brought home ${text}.` : 'There is always the next island.'}${now > was ? ` ${HARD[now]} islands are open now!` : ''}${stash.news && !lost ? ' ' + stash.news : ''}`)
   $('again').textContent = 'Next trip'; $('change').hidden = true; hud.hidden = true; game.sound.play(lost ? 'lost' : 'home')
 }
 
 export default {
   id: 'trip', name: 'Island trip', go: 'Set off', panel, css: 'modes/trip.css',
   ready() { stash.load(); if (game.mode === this) this.open() },
-  open() { if (!game.load || home) return; home = { ...game.pick }; offer(); preview(chosen) },
-  shut() { const was = home; home = null; if (was) game.travel(was.course, { place: was.place, scheme: was.scheme }) },
+  open() { if (!game.load || home) return; home = { ...game.pick }; $('pitch').textContent = TRIP; offer(); preview(chosen) },
+  shut() { const was = home; home = null; $('pitch').textContent = RACE; if (was) game.travel(was.course, { place: was.place, scheme: was.scheme }) },
   start() {
     if (ended) { game.menu(); return }
     const own = stash.now.loot.find(l => l.id === bring.piece), trip = island.trip(bring.gear, { own }); clear(); game.show(trip); hud.hidden = false; document.body.classList.add('trip'); drawHud()
@@ -89,7 +90,7 @@ export default {
     if (cue === CUES.FOUND) { sound.play('took'); const p = trip.pieces[force]; tell(`${lootName(p)}! ${QUIRKS[p.quirk].strange ? `${STRANGE[QUIRKS[p.quirk].strange]}.` : ''}`, 'good', 3); if (!told.keep) teach('keep', `You found ${lootName(p)}. Get it back to the boat to keep it.`) }
     if (cue === CUES.SHELL) sound.play('shell')
     if (cue === CUES.SPILT && mine) { const p = trip.pieces.find(p => p.at === AT.LOOSE && p.by === 0 && p.age !== 0); if (p) { sound.play('lost'); tell(`You dropped ${lootName(p)}!`, 'bad') } }
-    if (cue === CUES.ROBBED) { sound.play('lost'); tell(`A ${WHO[pest.kind]} has ${name(force)}! Shove it to get it back.`, 'bad', 4) }
+    if (cue === CUES.ROBBED) { sound.play('lost'); tell(`${WHO[pest.kind]} has ${name(force)}! Shove it to get it back.`, 'bad', 4) }
     if (cue === CUES.NESTED) tell(`The monkey hid ${name(force)} in its nest.`, 'bad', 4)
     if (cue === CUES.SCATTERED) { sound.play('lost'); tell(`${plural(force, 'shell', 'shells')} went flying!`, 'bad') }
     if (cue === CUES.WASHED) tell(trip.pieces[force].at === AT.GONE ? `The sea has ${name(force)} for good.` : `${name(force)} washed up where it was found.`, 'bad', 4)
@@ -102,6 +103,6 @@ export default {
   /** `#trip=seed.hardness` opens one island. */
   link(name, value) {
     const [, s, hard] = name === 'trip' && /^(\d{1,8})\.([1-5])$/.exec(value) || []; if (!s) return false
-    if (!home) home = { ...game.pick }; if (!offers.length) offer(); offers[chosen = 0] = { seed: +s, hard: +hard, made: null }; preview(0); return true
+    if (!home) { home = { ...game.pick }; $('pitch').textContent = TRIP }; if (!offers.length) offer(); offers[chosen = 0] = { seed: +s, hard: +hard, made: null }; preview(0); return true
   },
 }

@@ -8,6 +8,8 @@ pub enum Goal { Think, Fetch, Look, Home }
 pub struct Guide {
     /// How long it stays: 0 takes no risks, 1 is ordinary, and 2 always wants one more piece.
     pub greed: u32
+    /// The one piece it has been sent for, if any.
+    only: Option<u64>
     pub goal: Goal
     /// The piece it is after.
     pub want: u64
@@ -17,13 +19,16 @@ pub struct Guide {
     seen: Vec<bool>
     path: Vec<Step>
     at: u64
-    /// Seconds spent on this step, and left of backing away.
+    /// Seconds spent on this step, left of backing away, and left of getting over a fall.
     long: f32
     pause: f32
+    rest: f32
     falls: u32
 }
 
-pub fn Guide.new(greed: u32) -> Guide { Guide { greed, goal: Goal.Think, want: 0, sulk: [], seen: [], path: [], at: 0, long: 0.0, pause: 0.0, falls: 0 } }
+pub fn Guide.new(greed: u32) -> Guide { let g = Guide { greed: 0, only: .None, goal: Goal.Think, want: 0, sulk: [], seen: [], path: [], at: 0, long: 0.0, pause: 0.0, rest: 0.0, falls: 0 }; g.send(greed); move g }
+/// From 10 up, `greed` is a piece to fetch and bring straight home.
+pub fn Guide.send(mut g: Guide, greed: u32) { g.greed = std.num.min(greed, 2); g.only = if greed >= 10 { .Some(greed.to_u64() - 10) } else { .None } }
 
 /// How fast someone gets about on an island, all told, in metres a second. Paths twist, and hazards make people wait.
 const AMBLE: f32 = 4.6
@@ -88,10 +93,13 @@ priv fn Trip.ponder(t: Trip, w: World, mut g: Guide) {
     if t.haul() < MOST_HAUL || g.greed > 0 {
         for k in 0..t.pieces.len() {
             let p = t.pieces[k]
-            if p.at != Where.Lying && p.at != Where.Nest || p.quirk.rare() < least { continue }
+            if p.at != Where.Lying && p.at != Where.Nest { continue }
+            let sent = false
+            if g.only is .Some(o) { if o != k { continue }; sent = true }
+            if p.quirk.rare() < least && !sent { continue }
             let sulking = false
             for s in g.sulk { if s == k { sulking = true } }
-            if sulking { continue }
+            if sulking && g.only.is_none() { continue }
             let f = t.island.finds[k]
             let to = if p.at == Where.Nest { t.nest_ground(p) } else { f.ground }
             let .Some(path) = t.island.route(t.here, to, gear, t.island.water(secs + 12.0) - WADE) else { continue }
@@ -99,7 +107,7 @@ priv fn Trip.ponder(t: Trip, w: World, mut g: Guide) {
             let sea = t.island.water(secs + there + 15.0) - WADE
             let home = t.homeward_time(to, gear, sea)
             if secs + there + home + slack > last || p.y <= sea { continue }
-            if !known[to.to_u64()] || (g.greed == 0 && t.island.grounds[to.to_u64()].deep > 2) { continue }
+            if !sent && (!known[to.to_u64()] || g.greed == 0 && t.island.grounds[to.to_u64()].deep > 2) { continue }
             let worth = (1.0 + p.quirk.rare().to_f32() * taste) / (there + 12.0)
             if worth > best {
                 best = worth
@@ -111,7 +119,7 @@ priv fn Trip.ponder(t: Trip, w: World, mut g: Guide) {
         }
     }
     // There may be something better round the corner.
-    if t.haul() < MOST_HAUL || least < (if g.greed == 1 { 3 } else { 4 }) {
+    if g.only.is_none() && (t.haul() < MOST_HAUL || least < (if g.greed == 1 { 3 } else { 4 })) {
         for i in 0..g.seen.len() {
             if g.seen[i] || (g.greed == 0 && t.island.grounds[i].deep > 2) { continue }
             let to = i.to_u32()
@@ -149,6 +157,9 @@ pub fn Trip.guide(mut t: Trip, mut w: World, mut g: Guide) {
     g.long += DT
     // Being robbed, or washed back, changes everything.
     let lost = g.goal == Goal.Fetch && t.pieces[g.want].at != Where.Lying && t.pieces[g.want].at != Where.Nest
+    // Setting off again at once can meet the same bar at the same moment for ever.
+    if r.falls != g.falls { g.rest = 0.4 * (r.falls * 3 % 4).to_f32() }
+    if g.rest > 0.0 && r.on { g.rest -= DT; w.racers[0].wish = Wish {}; g.falls = r.falls; g.goal = Goal.Think; return }
     if r.falls != g.falls || lost || g.at > g.path.len() { g.falls = r.falls; g.goal = Goal.Think }
     if g.long > 14.0 { if g.goal == Goal.Fetch { g.sulk.push(g.want) }; g.goal = Goal.Think }
     if g.goal == Goal.Think { if r.on { t.ponder(w, mut g) } else { w.racers[0].wish = Wish {}; return } }
@@ -279,7 +290,7 @@ priv fn Trip.take_step(t: Trip, w: World, mut g: Guide, r: Racer) -> Wish {
             let h = w.level.hooks[s.n.to_u64()]
             let top = t.island.finds[g.want].y
             if r.on && r.y < top - 1.0 {
-                if r.pack[0].gear == Gear.Plank { if facing && !r.pack[0].down { if w.span(r) is .Some(p) { if p.y1 > r.y + 1.0 { wish.left = true } } } } else {
+                if r.pack[0].gear == Gear.Plank { if d < 3.0 && fast < 1.0 { g.pause = 0.6 }; if g.pause > 0.0 { g.pause -= DT; wish = Wish { x: -wish.x, z: -wish.z } } else if facing && !r.pack[0].down { if w.span(r) is .Some(p) { if p.y1 > r.y + 1.0 { wish.left = true } } } } else {
                     if d < 3.6 { wish = Wish { x: -wish.x, z: -wish.z } }
                     if d < 6.5 && d >= 3.2 { let look = toward(r, h.x, h.z, 0.2); wish = look; if w.aim(0) is .Some(a) { if a.hook && a.id == s.n && r.tired <= 0.0 { wish.left = true } } }
                 }

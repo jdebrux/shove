@@ -15,3 +15,5 @@
 #trip-hud .home{display:flex;gap:8px;align-items:center}#trip-hud .home svg{width:24px;height:24px;color:var(--yellow);flex:none}
 body.trip #hud,body.trip #g-right{display:none}
 @media(max-height:560px){#trip-hud{gap:5px;padding:8px 12px}#trip-hud .slot-loot{width:36px;height:36px}#trip-hud .slot-loot svg{width:18px;height:18px}}
+@media(max-width:640px) and (min-height:561px){body.trip #news{top:calc(max(14px,env(safe-area-inset-top)) + 178px);width:max-content;max-width:calc(100vw - 2*var(--edge))}}
+@media(max-height:560px) and (min-width:600px){#intro #trip-news:not([hidden]){display:block}}

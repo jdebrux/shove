@@ -35,14 +35,14 @@ pub fn island_step(handle: u64, race: u64) {
     o.trip.step(mut w)
 }
 
-/// Lets a guide choose the player's next wish. `greed` runs from 0, who takes no risks, to 2.
+/// Lets a guide choose the player's next wish. `greed` runs from 0, who takes no risks, to 2, and from 10 up it is a piece to fetch.
 @export("island_guide")
 pub fn island_guide(handle: u64, race: u64, greed: u32) {
     let .Some(o) = std.hot.try_box_take<Outing>(handle) else { return }
     defer { std.hot.box_put<Outing>(handle, move o) }
     let .Some(w) = std.hot.try_box_take<rules.World>(race) else { return }
     defer { std.hot.box_put<rules.World>(race, move w) }
-    o.guide.greed = greed
+    o.guide.send(greed)
     o.trip.guide(mut w, mut o.guide)
 }
 

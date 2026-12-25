@@ -60,7 +60,8 @@ class Trip {
   /** Draws what a race does not have: the tide, the loot and the pests. */
   draw(t) {
     const { view, chase, time } = game, dt = Math.min(0.05, Math.max(0, time - this.drawn)), water = this.water.was + (this.water.now - this.water.was) * t; this.drawn = time
-    view.tide.position.y = water; view.shores.forEach(g => g.visible = g.userData.y > water); chase.sea = water
+    // The way back is what matters here, and a race's arrows point the way round.
+    view.arrows.forEach(g => g.visible = false); view.tide.position.y = water; view.shores.forEach(g => g.visible = g.userData.y > water); chase.sea = water
     this.pests.forEach(p => p.pose.advance(p.body, t, dt, time)); this.scene.draw(this, t, time, dt, chase.lens, !chase.set.swing)
   }
   get haul() { return this.pieces.filter(p => p.at === AT.HAUL).sort((a, b) => a.since - b.since) }
