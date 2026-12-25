@@ -70,9 +70,14 @@ pub fn Island.build_links(mut n: Island, mut dice: Dice) {
         }
         n.links[k].low = low
         if n.links[k].back.len() == 0 {
-            // The way back is the way there, except that each act belongs to the step it leads into.
+            // Rafts are a place to get to. Every other act belongs to the way between two places.
             let back: Vec<Step> = []
-            for i in 0..way.len() { let from = way.len() - 1 - i; let into = if from + 1 < way.len() { way[from + 1] } else { Step { x: 0.0, z: 0.0 } }; back.push(Step { x: way[from].x, z: way[from].z, act: into.act, n: into.n }) }
+            for i in 0..way.len() {
+                let from = way.len() - 1 - i
+                let into = if from + 1 < way.len() { way[from + 1] } else { Step { x: 0.0, z: 0.0 } }
+                let by = if way[from].act == Act.Raft { way[from] } else if into.act == Act.Raft { Step { act: Act.Hop, n: 0, ..into } } else { into }
+                back.push(Step { x: way[from].x, z: way[from].z, act: by.act, n: by.n })
+            }
             n.links[k].back = move back
         }
         n.links[k].way = move way

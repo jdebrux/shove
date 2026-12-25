@@ -163,6 +163,7 @@ priv fn Trip.mark_camp(mut t: Trip, mut w: World) {
 
 /// Works out what a shove, a fall or a splash did to anything being carried.
 priv fn Trip.hear(mut t: Trip, mut w: World, e: Event) {
+    if e.cue != SPILT && e.cue != SPLASHED { return }
     let r = w.racers[e.who.to_u64()]
     if e.cue == SPILT {
         let long = std.f32.max(0.01, std.f32.hypot(r.vx, r.vz))

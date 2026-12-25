@@ -101,7 +101,12 @@ priv fn Trip.ponder(t: Trip, w: World, mut g: Guide) {
         way.push(Step { x: 0.0, z: 13.0 })
         way.push(Step { x: 0.0, z: t.island.boat.z })
     }
-    g.path = move way
+    // Corners are full of things, and the cross through the middle is not.
+    let me = t.island.grounds[t.here.to_u64()]
+    g.path = []
+    if r.z > me.half && t.here == 0 { if g.goal == Goal.Fetch { g.path.push(Step { x: 0.0, z: me.half - 1.0 }) } }
+    else if std.f32.abs(r.x - me.x) > 2.4 && std.f32.abs(r.z - me.z) > 2.4 { g.path.push(Step { x: me.x, z: me.z }) }
+    for s in way { g.path.push(s) }
 }
 
 priv fn Trip.nest_ground(t: Trip, p: Piece) -> u32 { for q in t.pests { if q.lair.x == p.x && q.lair.z == p.z { return q.lair.ground } }; 0 }
@@ -118,7 +123,7 @@ pub fn Trip.guide(mut t: Trip, mut w: World, mut g: Guide) {
     if r.falls != g.falls || lost || g.at > g.path.len() { g.falls = r.falls; g.goal = Goal.Think }
     if g.long > 14.0 { if g.goal == Goal.Fetch { g.sulk.push(g.want) }; g.goal = Goal.Think }
     if g.goal == Goal.Think { if r.on { t.ponder(w, mut g) } else { w.racers[0].wish = Wish {}; return } }
-    // Time to go, whatever they were after.
+    if g.at >= g.path.len() && g.goal == Goal.Home && g.long < 3.0 { w.racers[0].wish = Wish {}; return }
     if g.at >= g.path.len() { g.goal = Goal.Think; g.at = 0; return }
     w.racers[0].wish = t.take_step(w, mut g, r)
 }
@@ -193,9 +198,9 @@ priv fn Trip.take_step(t: Trip, w: World, mut g: Guide, r: Racer) -> Wish {
             if !mine && lip < -1.0 { wish = Wish { left: wish.left } }
         }
         Act.Swing => {
-            if r.on && r.tired <= 0.0 && facing { if w.aim(0) is .Some(a) { if a.hook && a.id == s.n { wish.left = true } } }
+            if r.line > 0.0 { if r.hook == s.n { g.at += 1; g.long = 0.0 }; return Wish {} }
+            if r.tired <= 0.0 { if w.aim(0) is .Some(a) { if a.hook && a.id == s.n { wish.left = true } } }
             if r.on && lip < -1.0 && !wish.left { wish = Wish { x: wish.x * 0.1, z: wish.z * 0.1 } }
-            if r.on && w.level.hooks[s.n.to_u64()].y < r.y { g.at += 1 }
         }
         Act.Open => {
             let gate = w.level.gates[s.n.to_u64()]
