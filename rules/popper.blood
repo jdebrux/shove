@@ -40,7 +40,7 @@ pub fn World.pop(mut w: World, i: u64) {
 }
 
 /// Steers a rival round a popper that will be up when they get there, or holds them back if there is no way round.
-pub fn World.mind_poppers(w: World, r: Racer, wish: Wish) -> Wish {
+pub fn World.mind_poppers(w: World, r: Racer, wish: Wish, care: f32) -> Wish {
     let much = std.f32.hypot(wish.x, wish.z)
     if !r.on || much < 0.05 { return wish }
     let ux = wish.x / much
@@ -56,7 +56,7 @@ pub fn World.mind_poppers(w: World, r: Racer, wish: Wish) -> Wish {
         let wide = p.radius + BODY + 0.25
         if far < -wide || far > next || std.f32.abs(side) > wide || std.f32.abs(p.y - r.y) > 1.0 { continue }
         // Everyone misjudges some of them. Which ones depends on who they are and where they run.
-        if std.f32.rem_euclid(r.lane * 7.31 + k.to_f32() * 0.37 + r.save.to_f32() * 0.61, 1.0) > r.skill - 0.1 { continue }
+        if std.f32.rem_euclid(r.lane * 7.31 + k.to_f32() * 0.37 + r.save.to_f32() * 0.61, 1.0) > r.skill - 0.1 + care { continue }
         let reach = std.f32.max(0.0, far - wide) / TOP_SPEED
         let leave = std.f32.max(0.0, far + wide) / TOP_SPEED
         let hit = false

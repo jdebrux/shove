@@ -182,6 +182,8 @@ pub fn World.think(mut w: World, i: u64) {
     // Keep the race close: ease off when far ahead of every person, dig in when far behind.
     let lead: f32 = -1.0
     for o in w.racers { if !o.rival && (o.finish == 0 || w.long()) { lead = std.f32.max(lead, o.along) } }
+    // Those far behind on a long course take more care instead of running much faster.
+    let care: f32 = if w.long() && lead - r.along > 15.0 { 0.12 } else { 0.0 }
     r.boost = r.skill * (if lead < 0.0 { 1.0 } else if w.long() { keep_close(r.along - lead) } else if r.along - lead > 12.0 { 0.86 } else if lead - r.along > 12.0 { 1.07 } else { 1.0 })
 
     // Go round anything too tall to jump.
@@ -190,7 +192,7 @@ pub fn World.think(mut w: World, i: u64) {
     if !away && r.dodge <= 0.0 && w.rise(r, wish.x, wish.z, 1.2) > 1.8 { r.dodge = 0.45; r.dodge_way = if across > 0.0 { -1.0 } else { 1.0 } }
     if r.dodge > 0.0 { wish = Wish { x: -dz * r.dodge_way - dx * 0.15, z: dx * r.dodge_way - dz * 0.15 } }
 
-    if !stop { wish = w.mind_poppers(r, wish) }
+    if !stop { wish = w.mind_poppers(r, wish, care) }
 
     if (r.on || r.late > 0.0) && !stop {
         // Leave drops to the last moment, for the longest run-up.
@@ -199,8 +201,6 @@ pub fn World.think(mut w: World, i: u64) {
         if r.hop <= 0.0 && w.danger(r) {
             // Everyone misjudges a hazard now and then.
             r.hop = 0.9
-            // Those far behind on a long course take more care.
-            let care: f32 = if w.long() && lead - r.along > 20.0 { 0.1 } else { 0.0 }
             if w.roll() < r.skill - 0.14 + care { wish.jump = true }
         }
     }
@@ -232,7 +232,7 @@ pub fn World.think(mut w: World, i: u64) {
     if r.on { r.wait = std.f32.max(0.0, r.wait - DT) }
     if r.wait > 0.0 { wish = Wish {} } else { wish = w.lean_on_belt(r, wish) }
     // Every jump is judged a little differently.
-    if wish.jump { r.miss = (w.roll() - 0.5) * 4.0 * (1.15 - r.skill) }
+    if wish.jump { r.miss = (w.roll() - 0.5) * 4.0 * (1.15 - r.skill) * (1.0 - care * 5.0) }
     r.wish = wish
     w.racers[i] = r
 }
