@@ -33,13 +33,14 @@ async function room(k) {
   }
   people.forEach(p => p.stop())
 }
-await Promise.all(Array.from({ length: ROOMS }, (_, k) => room(k)))
+/** On a long course, a page that goes wrong MUST notice and put itself right, and someone who comes in late MUST catch up quickly. */
+async function long() {
+  const [well, ill, last] = [1, 2, 1].map(gear => new Player(sites[0], { gear, rate: RATE })); well.room.make(1, 'toys'); await until('a room', () => well.room.people.length); ill.room.join(well.room.code, 2); await until('a seat', () => ill.room.people.length)
+  well.room.start(); await until('the race', () => ill.race?.known > 400); ill.race.truth.step(); await until('the mistake to be seen', () => ill.wrong === 1)
+  await until('most of the race', () => well.race.known > 6000, 60000); const t = performance.now(); last.room.join(well.room.code, 1); await until('someone late to catch up', () => last.race && !last.race.catching && last.race.known > 6000); const took = performance.now() - t
+  const all = [well, ill, last]; await until('the end', () => all.every(p => p.ends.length), 150000); for (const p of all) assert.deepEqual(p.ends[0], well.ends[0])
+  assert.deepEqual(all.map(p => p.wrong), [0, 1, 0]); assert.ok(took < 3000, `catching up took ${took} ms`); console.log(`online: a page that went wrong put itself right, and someone 6000 ticks late caught up in ${Math.round(took)} ms`)
+}
+await Promise.all([long(), ...Array.from({ length: ROOMS }, (_, k) => room(k))])
 console.log(`online: ${ROOMS * RACES} races of about ${Math.round(ticks / ROOMS / RACES)} ticks were the same for everyone, through ${drops} lost connections and ${late} late arrivals`)
-
-// A page that goes wrong MUST notice, and MUST put itself right.
-const well = new Player(sites[0], { rate: RATE }), ill = new Player(sites[0], { rate: RATE }); well.room.make(1, 'pier'); await until('a room', () => well.room.people.length); ill.room.join(well.room.code, 2); await until('a seat', () => ill.room.people.length)
-well.room.start(); await until('the race', () => ill.race?.known > 400); ill.race.truth.step()
-await until('the mistake to be seen', () => ill.wrong === 1)
-await until('the end', () => well.ends.length && ill.ends.length, 60000); assert.deepEqual(ill.ends[0], well.ends[0]); assert.deepEqual([well.wrong, ill.wrong], [0, 1])
-console.log('online: a page that went wrong noticed, and put itself right')
 await near.stop(); await far.stop(); process.exit(0)

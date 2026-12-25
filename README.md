@@ -56,7 +56,7 @@ npm start       # plays it at http://127.0.0.1:4173
 npm test        # every check, after a build
 ```
 
-`node test/play.mjs keys,phone` runs only those browser checks. `FREE=1 node test/play.mjs cost` measures frame time. `node test/online-load.mjs 100` measures how hard 100 full rooms work the race server. Worktrees take turns to run browser checks, so one may wait for another.
+`node test/play.mjs keys,phone` runs only those browser checks. `FREE=1 node test/play.mjs cost` measures frame time. `node test/online-load.mjs 100 toys 1` measures how hard 100 rooms on that course work the race server, with one person in each. Worktrees take turns to run browser checks, so one may wait for another.
 
 `build/race levels/pier.json 7 3600` runs race number 7 for 3600 ticks. It prints a fingerprint, then each racer's finish tick, falls and shoves.
 

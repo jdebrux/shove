@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { slow, until } from '../online.mjs'
 import { Player } from '../players.mjs'
 
-const [delay = 50, jitter = 25] = process.argv.slice(2).map(Number), road = await slow(); Object.assign(road, { delay, jitter })
-const a = new Player(await Player.load(road.url)); a.room.make(1, 'pier'); await until('a room', () => a.room.people.length)
+const [delay = 50, jitter = 25] = process.argv.slice(2, 4).map(Number), course = process.argv[4] ?? 'pier', road = await slow(); Object.assign(road, { delay, jitter })
+const a = new Player(await Player.load(road.url)); a.room.make(1, course); await until('a room', () => a.room.people.length)
 const b = new Player(await Player.load(road.url), { gear: 2 }); b.room.join(a.room.code, 2); await until('a seat', () => b.room.people.length)
 const mid = (list, part) => list.sort((x, y) => x - y)[Math.floor(list.length * part)], people = [a, b], back = [], depth = [], lead = [], shake = [], off = []; let story, bytes, since
 for (const p of people) {
@@ -20,7 +20,7 @@ for (const p of people) {
   }
 }
 a.room.start(); await until('the race', () => people.every(p => p.race?.known > 180)); road.up = road.down = 0; since = performance.now()
-await until('the end', () => { if (!a.ends.length) bytes = [road.up, road.down].map(v => v / people.length / (performance.now() - since) * 1000); return people.every(p => p.ends.length) }, 100000); story = a.room.story
+await until('the end', () => { if (!a.ends.length) bytes = [road.up, road.down].map(v => v / people.length / (performance.now() - since) * 1000); return people.every(p => p.ends.length) }, 400000); story = a.room.story
 assert.deepEqual(a.ends, b.ends)
 
 // Everything that truly happened, from the tape alone.
@@ -42,5 +42,5 @@ for (const p of people) {
   }
 }
 const steady = mid(shake, 0.99), worst = mid(shake, 0.999)
-console.log(`online-feel at ${delay} to ${delay + jitter} ms each way: ${bytes.map(b => (b / 1000).toFixed(1)).join(' kB/s up and ')} kB/s down each, ${mid(lead, 0.5)} ticks ahead, goes back ${mid(depth, 0.5)} ticks in ${mid(back, 0.5).toFixed(3)} ms (99% under ${mid(back, 0.99).toFixed(3)}), rivals' steps change by ${(steady * 100).toFixed(1)} cm at the most in 99% of ticks and ${(worst * 100).toFixed(1)} cm in 99.9%, ${extra} of ${total} sounds were guesses that did not come true`)
+console.log(`online-feel on ${course} at ${delay} to ${delay + jitter} ms each way: ${bytes.map(b => (b / 1000).toFixed(1)).join(' kB/s up and ')} kB/s down each, ${mid(lead, 0.5)} ticks ahead, goes back ${mid(depth, 0.5)} ticks in ${mid(back, 0.5).toFixed(3)} ms (99% under ${mid(back, 0.99).toFixed(3)}), rivals' steps change by ${(steady * 100).toFixed(1)} cm at the most in 99% of ticks and ${(worst * 100).toFixed(1)} cm in 99.9%, ${extra} of ${total} sounds were guesses that did not come true`)
 assert.ok(steady < 0.08, 'nobody trembles'); assert.ok(extra < total * 0.12, 'few sounds are wrong'); await road.stop(); process.exit(0)
