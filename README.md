@@ -42,7 +42,7 @@ npm start       # plays it at http://127.0.0.1:4173
 npm test        # every check, after a build
 ```
 
-`FREE=1 node test/play.mjs cost` measures frame time. Run it alone.
+`node test/play.mjs keys,phone` runs only those browser checks. `FREE=1 node test/play.mjs cost` measures frame time. Worktrees take turns to run browser checks, so one may wait for another.
 
 `build/race levels/pier.json 7 3600` runs race number 7 for 3600 ticks. It prints a fingerprint, then each racer's finish tick, falls and shoves.
 
@@ -55,8 +55,10 @@ npm test        # every check, after a build
 | `race/` | The command-line runner |
 | `levels/` | Levels, as data |
 | `page/` | Drawing, camera, controls and sound |
+| `page/modes/` | One file for each way to play. `page/modes.js` lists them and says what one can do |
 | `page/places/` | One file for each place a course can be set in |
-| `test/` | Checks that native and WebAssembly agree, that rivals finish, and that the page draws what the rules say and plays |
+| `test/` | Checks that native and WebAssembly agree, and that rivals finish. `checks/` holds browser checks, and `extra/` any that need no browser |
+| `docs/` | The plan, and what has been decided |
 
 ## Making a course
 
@@ -91,6 +93,7 @@ Copy a file in `page/places/`, then list it in `page/world.js`. A place says how
 
 - The same level, seed and wishes MUST always give the same race. The rules MUST NOT read a clock, the network, or any randomness but the seed.
 - People, rivals and the network all act through the same `Wish`, so none can do what the others cannot.
+- Every wish is packed by `Wish.pack` before the rules see it, so a race can be replayed anywhere from its wishes.
 - Gear opens routes and causes trouble. It MUST NOT make anyone run faster or jump higher.
 - Every piece of gear belongs to whoever brought it. It MUST NOT be copied or lost, whoever carries it.
 - A crowd can take turns to hold a gate, so every gate MUST have a way round that needs no gear.
