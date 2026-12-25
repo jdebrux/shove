@@ -25,9 +25,9 @@ const STATION = [['docks', 34], ['sleds', 190], ['airlock', 262], ['wall', 300],
 const TOYS = [['tins', 32], ['hole', 100], ['corner', 170], ['gate', 250], ['bricks', 292], ['belt', 365], ['crossing', 490], ['trains', 512], ['track', 575], ['stamps', 715], ['arm', 770], ['back', 850], ['steps', 980], ['lid', 1060]]
 
 /** Runs off the start of a course. Each place has its own word for that. */
-async function off(course, word) {
+async function off(course, word, x, z) {
   const { page, wrong, snap } = await open(undefined, '#' + course); await page.click('#play'); await go(page)
-  await page.evaluate(() => { const { race } = shove, me = race.racers[0]; for (let i = 0; i < 900 && me.out <= 0; i++) { race.wish(0, -1, 0, {}); race.step() } })
+  await page.evaluate(([x, z]) => { const { race } = shove, me = race.racers[0]; for (let i = 0; i < 900 && me.out <= 0; i++) { race.wish(0, x, z, {}); race.step() } }, [x, z])
   await page.waitForFunction(w => document.getElementById('big').textContent === w, word, { timeout: 3000 }); await snap('off-' + course); assert.deepEqual(wrong, [])
 }
 
@@ -37,6 +37,6 @@ export default {
   toys: () => tour('toys', TOYS),
   'phone-toys': () => tour('toys', TOYS.filter((_, i) => i % 3 === 1), PHONE),
   /** Falling in space is not a splash, and neither is falling in a ball pit. */
-  'off-station': () => off('station', 'Adrift!'),
-  'off-toys': () => off('toys', 'Plop!'),
+  'off-station': () => off('station', 'Adrift!', 0, -1),
+  'off-toys': () => off('toys', 'Plop!', -1, 0),
 }
