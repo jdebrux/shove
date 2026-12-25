@@ -49,7 +49,7 @@ export default {
   /** A glowing beacon. */
   treat(k, p, y) {
     const { put, root, cyl, ball, ring } = k, r = p.radius, h = p.top - y
-    put(root, cyl(r, r, 0.7, 28), M('navy'), p.x, y + 0.35, p.z); put(root, cyl(r * 0.9, r * 0.9, h - 1.6, 28), lit('teal'), p.x, y + h / 2, p.z); put(root, cyl(r, r, 0.7, 28), M('navy'), p.x, p.top - 0.75, p.z); put(root, ball(r * 0.7, 24), lit('yellow'), p.x, p.top - 0.5, p.z)
+    put(root, cyl(r, r, 1, 28), M('navy'), p.x, y + 0.5, p.z); put(root, cyl(r * 0.9, r * 0.9, h - 1.6, 28), lit('teal'), p.x, y + h / 2, p.z); put(root, cyl(r, r, 0.7, 28), M('navy'), p.x, p.top - 0.75, p.z); put(root, ball(r * 0.7, 24), lit('yellow'), p.x, p.top - 0.5, p.z)
     for (const t of [0.3, 0.5, 0.7]) put(root, ring(r * 0.94, 0.09, 30), M('cream'), p.x, y + h * t, p.z, PI / 2)
   },
 

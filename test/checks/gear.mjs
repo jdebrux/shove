@@ -71,7 +71,7 @@ export default {
     const { page, wrong } = await open()
     const bad = await page.evaluate(async () => {
       const T = await import('three'), out = [], list = await (await fetch('levels.json')).json(), frame = () => new Promise(d => requestAnimationFrame(() => requestAnimationFrame(d))); let seen = 0
-      for (const { id } of list) for (const place of ['pier', 'city', 'peaks']) {
+      for (const { id } of list) for (const place of [...document.querySelectorAll('[data-place]')].map(b => b.dataset.place)) {
         await shove.travel(id, { place }); await frame()
         shove.course.level.gates.forEach((g, i) => {
           const v = shove.view.gates[i], poses = shove.poses, lens = shove.chase.lens, show = up => { v.draw({ was: up, now: up, opener: -1, holder: -1, left: 0 }, shove.race, poses, null, lens, 0, 0); v.fence.updateMatrixWorld(true); return new T.Box3().setFromObject(v.fence) }

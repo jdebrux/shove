@@ -27,10 +27,10 @@ export function progress(game) {
   const high = box.clientHeight, done = r => Math.min(1, Math.max(0, r.finish ? 1 : r.along / box.long)), list = race.racers.map((r, i) => ({ i, r, y: (1 - done(r)) * high })).sort((a, b) => a.y - b.y)
   box.firstElementChild.style.height = `${done(race.racers[ME]) * 100}%`
   // The player rides on the line. Rivals stand beside it, side by side when they are close together.
-  const rows = []
+  const rows = [], wide = marks[ME ? 0 : 1]?.clientWidth || 26
   for (const { i, r, y } of list) {
-    let row = 0; if (i !== ME) { while (rows[row] !== undefined && y - rows[row] < 24) row++; rows[row] = y }
-    marks[i].style.transform = `translate(${i === ME ? 0 : 27 + row * 25}px,${y.toFixed(1)}px)`; marks[i].style.opacity = r.out > 0 ? 0.45 : 1
+    let row = 0; if (i !== ME) { while (rows[row] !== undefined && y - rows[row] < wide) row++; rows[row] = y }
+    marks[i].style.transform = `translate(${i === ME ? 0 : wide / 2 + 14 + row * (wide - 1)}px,${y.toFixed(1)}px)`; marks[i].style.opacity = r.out > 0 ? 0.45 : 1
     marks[i].classList.toggle('thief', i !== ME && r.gear.some((g, n) => g && r.owner[n] === ME))
   }
 }

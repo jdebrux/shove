@@ -13,6 +13,8 @@ An obstacle race for the browser. Run, jump and shove your way past rivals, and 
 | Use what you carry | Q and F | LB and RB |
 | Back to the last save point | R | Y |
 
+The line up the side of the screen shows how far everyone has got. A thick yellow ring marks whoever has your gear.
+
 On a touch screen, drag on the left to move and on the right to look. The rest are buttons.
 
 Everyone brings one piece of gear and has room for one more. A shove knocks the newest piece loose, and whoever reaches it keeps it. Gear that sinks or lies too long goes back to whoever brought it.
@@ -74,20 +76,24 @@ A level has a `name`, a `sea` height, `blocks`, a `route`, and `finish`, the num
 | `rails` | Waist-high fences between any two points |
 | `posts` | Round things to run around. `look` is `Keep` or `Treat` |
 | `rafts` | Moving platforms |
+| `belts` | Flat ground that carries whoever stands on it, at `push` metres a second. Each MUST lie on one flat block |
 | `spinners`, `rollers` | Hazards that knock racers over |
+| `poppers` | Drums that jump out of the ground and knock racers over. They peep out first, as a warning. Each MUST stand on one flat block |
 | `hooks` | Places a grapple can catch |
 | `gates` | Barriers that rise out of the ground. `opens` is the pad in front, and `bolts` the one behind |
 | `detours` | Ways round. Only rivals read them: the `gear` they need, the route point they leave `from`, and the `points` to follow. One with no gear is the way round a gate |
 | `props` | Scenery that nobody can touch: `Arch`, `Tower` or `Wheel` |
 | `route` | The way round. Points with `save` are where racers return after a fall, and `wide` says how far rivals spread out |
 
-`turned` gives a ramp, curve, raft or roller a quarter turn. `rules/level.blood` describes every number.
+`turned` gives a ramp, curve, raft, belt or roller a quarter turn. `rules/level.blood` describes every number.
+
+A course longer than 400 metres is a long one. Its rivals bunch up and go after thieves. `node test/worth.mjs levels/station.json 60` prints what gear is worth on it, how often it changes hands, how close races end, and where people fall.
 
 `place` and `colours` pick the scenery the course opens with. Players can change both.
 
 ## Making a place
 
-Copy a file in `page/places/`, then list it in `page/world.js`. A place says how each part looks, and `around` fills in the backdrop. `page/site.js` finds free space for it around any course, so a place MUST NOT use fixed positions near the track.
+Copy a file in `page/places/`, then list it in `page/world.js`. A place says how each part looks, and `around` fills in the backdrop. A place with `space` has no sea, and `fall` says what the page shows when someone falls. `page/site.js` finds free space for it around any course, so a place MUST NOT use fixed positions near the track.
 
 ## Rules to keep
 

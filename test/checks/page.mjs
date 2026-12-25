@@ -8,8 +8,8 @@ export default {
     const { page, wrong } = await open()
     const found = await page.evaluate(async () => {
       const T = await import('three'), list = await (await fetch('levels.json')).json(), out = [], ray = new T.Raycaster(), down = new T.Vector3(0, -1, 0), scenes = {}
-      for (const { id } of list) for (const place of ['pier', 'city', 'peaks']) {
-        await shove.travel(id, { place }); const { level } = shove.course, { view, race } = shove, moving = new Set([...view.rafts, ...view.spinners, ...view.rollers, ...view.gates.flatMap(g => g.parts)]), where = `${id} in ${place}`, bad = []
+      for (const { id } of list) for (const place of [...document.querySelectorAll('[data-place]')].map(b => b.dataset.place)) {
+        await shove.travel(id, { place }); const { level } = shove.course, { view, race } = shove, moving = new Set([...view.rafts, ...view.spinners, ...view.rollers, ...view.poppers, ...view.gates.flatMap(g => g.parts)]), where = `${id} in ${place}`, bad = []
         view.root.updateMatrixWorld(true)
         const still = []; view.root.traverse(o => { let up = o; while (up && !moving.has(up)) up = up.parent; if (o.isMesh && !up) still.push(o) })
         const hit = (from, way, far) => { ray.set(new T.Vector3(...from), way); ray.far = far; return ray.intersectObjects(still, false)[0]?.distance ?? Infinity }
@@ -27,12 +27,25 @@ export default {
           const c = Math.cos(i * Math.PI / 4), s = Math.sin(i * Math.PI / 4), out = p.radius + 1, y = race.floor(p.x + c * out, p.z + s * out); if (y < level.sea) continue
           const d = hit([p.x + c * out, y + 0.7, p.z + s * out], new T.Vector3(-c, 0, -s), 9) - 1; if (Math.abs(d) > 0.35) bad.push(`the post at ${p.x},${p.z} is drawn ${d.toFixed(2)} m from its edge`)
         }
+        // Beside a step too tall to walk up there MUST be something to see, all the way down to the lower ground.
+        let steps = 0
+        for (const b of level.blocks) for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) for (const t of [0.2, 0.5, 0.8]) {
+          if (b.look === 'Huts' || b.look === 'Wall') continue
+          const x = dx ? (dx > 0 ? b.x1 : b.x0) : b.x0 + (b.x1 - b.x0) * t, z = dz ? (dz > 0 ? b.z1 : b.z0) : b.z0 + (b.z1 - b.z0) * t, low = race.floor(x + dx * 0.6, z + dz * 0.6), high = race.floor(x - dx * 0.3, z - dz * 0.3)
+          if (high !== b.y && Math.abs(high - b.y) > 0.01 || low < level.sea || high - low < 1.3 || high - low > 6 || Math.abs(race.floor(x + dx * 1.2, z + dz * 1.2) - low) > 0.6 || level.gates.some(g => x > g.x0 - 2 && x < g.x1 + 2 && z > g.z0 - 2 && z < g.z1 + 2)) continue
+          steps++; const d = hit([x + dx, low + 0.6, z + dz], new T.Vector3(-dx, 0, -dz), 4) - 1; if (Math.abs(d) > 0.4) bad.push(`the step at ${x.toFixed(1)},${z.toFixed(1)} is drawn ${d.toFixed(2)} m from its edge`)
+        }
+        for (const [i, p] of level.poppers.entries()) {
+          const g = view.poppers[i], was = [g.visible, g.position.y]; g.visible = true; g.position.y = p.y + p.high; const b = new T.Box3().setFromObject(g); [g.visible, g.position.y] = was
+          if (Math.abs(b.max.y - p.y - p.high) > 0.12 || Math.abs(b.min.y - p.y) > 0.05 || Math.abs(b.min.x - p.x + p.radius) > 0.05 || Math.abs(b.max.z - p.z - p.radius) > 0.05) bad.push(`the popper at ${p.x},${p.z} is the wrong size`)
+        }
+        for (const b of level.belts) for (const [x, z] of [[b.x0 + 0.5, b.z0 + 0.5], [b.x1 - 0.5, b.z1 - 0.5]]) { const drawn = b.y + 1 - hit([x, b.y + 1, z], down, 3); if (Math.abs(drawn - b.y) > 0.15) bad.push(`the belt at ${x},${z} is drawn at ${drawn.toFixed(2)}`) }
         for (const g of view.spinners.concat(view.rollers, view.rafts)) { const at = g.getWorldPosition(new T.Vector3()); if (!Number.isFinite(at.x + at.y + at.z)) bad.push('a moving part is nowhere') }
-        out.push({ where, ground, gaps, bad })
+        out.push({ where, ground, gaps, steps, bad })
       }
       return out
     })
-    for (const f of found) { console.log(`   ${f.where}: ${f.ground} spots of ground and ${f.gaps} gaps checked`); f.bad.slice(0, 6).forEach(b => console.log('     ', b)) }
+    for (const f of found) { console.log(`   ${f.where}: ${f.ground} spots of ground, ${f.gaps} gaps and ${f.steps} steps checked`); f.bad.slice(0, 6).forEach(b => console.log('     ', b)) }
     assert.deepEqual(found.filter(f => f.bad.length || f.ground < 100).map(f => f.where), []); assert.deepEqual(wrong, [])
   },
   /** Every button MUST be whole and on top, on small screens held either way. */
@@ -58,7 +71,7 @@ export default {
   },
   async calm() { const { page } = await open({ reducedMotion: 'reduce' }); assert.equal(await page.evaluate(() => shove.chase.set.swing), false) },
   async cost() {
-    for (const at of ['#pier', '#switchback']) {
+    for (const at of ['#pier', '#switchback', '#station']) {
       const { page } = await open(SHARP, at); await page.click('#play'); await page.evaluate(() => shove.race.auto(0, true)); await go(page)
       const [mid, slow] = await page.evaluate(() => new Promise(d => { const t = []; let l = performance.now(); const f = n => { t.push(n - l); l = n; t.length < 300 ? requestAnimationFrame(f) : d((t.splice(0, 5), t.sort((a, b) => a - b), [t[t.length >> 1], t[t.length * 0.95 | 0]])) }; requestAnimationFrame(f) }))
       const rules = await page.evaluate(() => { const t = performance.now(); for (let i = 0; i < 2000; i++) shove.race.step(); return (performance.now() - t) / 2 })
