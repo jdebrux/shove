@@ -24,7 +24,7 @@ pub fn island_start(seed: u32, hard: u32, race: u64, gear: u32) -> u64 {
 }
 
 @export("island_end")
-pub fn island_end(handle: u64) { let _ = std.hot.try_box_take<Outing>(handle) }
+pub fn island_end(handle: u64) { let _ = std.hot.try_box_drop<Outing>(handle) }
 
 @export("island_step")
 pub fn island_step(handle: u64, race: u64) {

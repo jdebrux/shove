@@ -55,4 +55,6 @@ for (const [seed, hard, gear, greed] of [[1, 1, 1, 0], [2, 2, 2, 1], [3, 3, 1, 2
   const here = `${t.print()} ${i} ${s.pieces.filter(p => p.at === AT.HAUL).length} ${s.coins}`, native = execFileSync('build/race', ['isle', seed, hard, gear, greed].map(String)).toString().trim()
   assert.equal(here, native, `island ${seed}.${hard} plays out the same in both`); t.close()
 }
+// A page can go on more trips than the rules have handles for.
+for (let i = 0; i < 1100; i++) { const t = lib.trip(3, 1, 1); t.step(); t.close() }
 console.log(`ok   ${total} trips, ${caught} caught by the tide, ${(spent * 1000 / ticks).toFixed(0)} µs a tick, and 8 the same natively and in wasm`)
