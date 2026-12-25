@@ -9,18 +9,18 @@ import { store } from '../editor/store.js'
 
 const link = location.hash; let last = ''; try { last = JSON.parse(localStorage.pierPick ?? '{}').course ?? '' } catch {}
 /** What is on the screen: `off` for the menu, `edit`, `test` for trying out a course that is being made, or `visit` for one from a link. */
-let state = 'off', desk = null, test = null, guest = null, count = 0
+let state = 'off', desk = null, test = null, guest = null, count = 0, opening = 0
 /** A level from anywhere, checked, or null if it cannot be used. */
 const read = text => { try { return vet(new TextEncoder().encode(text ?? '')) } catch { return null } }
 /** The course a level makes, or null if the rules refuse it. */
 const accepted = level => { try { return game.load.bytes(bytesOf(level)) } catch { return null } }
 const label = making => { $('menu').textContent = $('change').textContent = making ?? ''; if (!making) { $('menu').textContent = 'Menu'; $('change').textContent = 'Change course' } }
 
-function edit() {
+function edit(given) {
   if (!desk) {
     desk = new Desk(game, { leave: quit, test: attempt, share, read, saved: mine, pickFile }); desk.stage.bare = blank(); desk.lesson = store.taught ? undefined : 0
-    const id = store.open(), level = id && read(store.text(id)); level ? desk.open(level, id) : desk.open(example())
-  }
+    const id = store.open(), level = !given && id && read(store.text(id)); level ? desk.open(level, id) : desk.open(given ?? example())
+  } else if (given) desk.open(given)
   state = 'edit'; label(); game.tell(''); for (const id of ['intro', 'end']) $(id).hidden = true; desk.enter(true); if (desk.tested) { desk.tested = false; desk.learn('tested') }
 }
 /** Every list the rules know, all empty. */
@@ -70,7 +70,7 @@ function offer() {
   ].filter(Boolean), () => { if (!done) guest = null })
 }
 function visit() { state = 'visit'; label('Done'); test = { course: guest.course, rivals: true }; run() }
-function keep() { const { level } = guest; guest = null; if (!desk) { state = 'edit'; store.chosen(''); edit() } desk.open(level.steps ? level : routed(level)); mine(); try { history.replaceState(null, '', location.pathname + location.search) } catch {} edit() }
+function keep() { const { level } = guest; guest = null; edit(level.steps ? level : routed(level)); mine(); try { history.replaceState(null, '', location.pathname + location.search) } catch {} }
 
 export default {
   id: 'make', name: 'Make', go: 'Make', css: 'modes/editor.css',
@@ -78,10 +78,13 @@ export default {
   ready() { mine(); const c = !link && /^my-(\w{6})-/.exec(last), was = c && store.list().find(o => o.id === c[1]); if (was) race(was) },
   start() { state === 'test' || state === 'visit' ? run() : edit() },
   /** Stops a try-out, and goes back to where it was started from. The menu has to finish opening first. */
-  leave() { const was = state; label(); if (was === 'test') queueMicrotask(edit); if (was === 'visit') { state = 'off'; queueMicrotask(offer) } },
+  leave() { const was = state; label(); if (was === 'test') queueMicrotask(() => edit()); if (was === 'visit') { state = 'off'; queueMicrotask(offer) } },
   frame: dt => state === 'edit' && desk.frame(dt),
   banner: () => state === 'test' && !test.rivals ? { pos: 'Test' } : {},
   finish(me) { game.end(state === 'test' ? 'It works!' : 'You made it!', `${me.finish.toFixed(1)} seconds, ${plural(me.falls, 'fall', 'falls')}`) },
-  link(name, value) { if (name !== 'level') return false; unpack(value).then(l => { try { history.replaceState(null, '', `#level=${value}`) } catch {} welcome(l) }, sorry); return true },
+  link(name, value) {
+    if (name !== 'level') return false; const turn = ++opening, mine = f => v => { if (turn === opening) f(v) }
+    unpack(value).then(mine(l => { try { history.replaceState(null, '', `#level=${value}`) } catch {} welcome(l) }), mine(sorry)); return true
+  },
   get desk() { return desk },
 }

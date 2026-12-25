@@ -1,7 +1,6 @@
 // Making courses: with a mouse, with fingers and with keys alone. Then keeping them, sending them, and opening what strangers send.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { PHONE, open, ready, url } from '../browser.mjs'
@@ -87,5 +86,40 @@ export default {
     await press('Control+z', 'Control+z'); assert.equal((await level(page)).blocks[0].x1, 7); await press('Control+Shift+z'); assert.equal((await level(page)).blocks[0].x1, 8); await press('Escape')
     await press('n'); while (!(await picked(page))[0].startsWith('posts')) await press('n'); await press('Delete'); assert.equal(count(await level(page), 'posts'), 0)
     assert.equal(await finishes(page), 6); await tried(page, what => press(what === 'test' ? 'p' : 'Escape')); await press('Escape'); assert.ok(await page.isVisible('#intro'), 'Esc goes back to the menu'); assert.deepEqual(wrong, [])
+  },
+  /** A course goes out as a link or a file, and comes back the same. A stranger sees it before it is saved. */
+  async 'make-share'() {
+    const { page, wrong, snap } = await make(); await page.click('[data-part=barrels]'); await page.click('#d-end'); await page.click('[data-tab=course]'); await page.fill('#d-title', 'Barrel Bay'); await page.press('#d-title', 'Enter'); await page.click('#d-share'); await page.waitForSelector('#d-link'); await snap('make-share')
+    const sent = await level(page), link = await page.inputValue('#d-link'), hash = new URL(link).hash; assert.ok(link.startsWith(url) && link.length < 2000, `a short link, not ${link.length} letters`)
+    const { page: other, wrong: theirs, snap: shot } = await guest(hash); assert.equal(await other.textContent('#d-guest'), 'Barrel Bay'); await shot('make-guest'); assert.equal(await other.evaluate(() => localStorage.shoveCourses ?? ''), '', 'nothing is saved yet')
+    assert.equal(await other.evaluate(() => document.activeElement.textContent), 'Play', 'Play comes first'); await other.click('#d-play'); await other.waitForFunction(() => shove.playing && shove.race.racers.length === 6); assert.equal(await other.evaluate(() => shove.course.level.name), 'Barrel Bay'); await other.keyboard.press('Escape'); await other.click('#d-change'); await other.waitForSelector('#desk:not([hidden])')
+    assert.deepEqual(await level(other), sent, 'the same course'); await other.goto(url + '?later'); await ready(other); assert.equal(await other.textContent('[data-mine]'), 'Barrel Bay', 'saved, once changed'); assert.deepEqual(theirs, [])
+    // As a file.
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#d-file')]), at = path.join('build', `shove-${process.pid}.json`); await file.saveAs(at); assert.equal(file.suggestedFilename(), 'Barrel Bay.shove.json'); assert.deepEqual(JSON.parse(fs.readFileSync(at)), sent)
+    const o = await open(); await o.page.click('[data-mode=make]'); const [pick] = await Promise.all([o.page.waitForEvent('filechooser'), o.page.click('#make-open')]); await pick.setFiles(at); fs.rmSync(at); await o.page.click('#d-change'); assert.deepEqual(await level(o.page), sent); assert.deepEqual(o.wrong, [])
+    // One too big for a link says so, and offers the file.
+    await page.keyboard.press('Escape'); await page.evaluate(() => { const { desk } = shove.mode; desk.change({ ...desk.level, posts: Array.from({ length: 900 }, () => ({ x: Math.random() * 900 + 40, z: Math.random() * 900, radius: 1 + Math.random(), top: Math.random() * 5, look: 'Keep' })) }, [], 'x') }); await page.click('#d-share'); await page.waitForSelector('#d-toobig'); assert.ok(await page.isVisible('#d-file') && !await page.isVisible('#d-link')); assert.deepEqual(wrong, [])
+  },
+  /** Links and files from strangers who mean harm. None may run anything, stop the page, or be saved. */
+  async 'make-hostile'() {
+    const { page, wrong } = await open(), script = '<img src=x onerror="globalThis.owned=1"><script>globalThis.owned=1</script>', shut = async () => { await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog[open]')) }, text = o => JSON.stringify({ ...pier(), ...o })
+    const many = (n, p) => Array.from({ length: n }, () => p), bad = {
+      rubbish: 'hello', 'not letters': '%zz', nothing: '', 'not JSON': packed('hello'), 'a list': packed('[]'), null: packed('null'), 'half of one': packed(pier()).slice(0, 700), 'a bomb': packed(Buffer.alloc(300_000_000)), 'a huge link': 'A'.repeat(1_500_000),
+      'very deep': packed(text({}).replace('{', '{"zz":' + '['.repeat(100000) + ']'.repeat(100000) + ',')), 'no route': packed(text({ route: [] })), 'words for numbers': packed(text({ sea: 'deep' })), 'numbers too big': packed(text({}).replace('-5.4', '-1e999')), 'nothing where a part goes': packed(text({ blocks: [null] })), 'a part with holes': packed(text({ spinners: [{ x: 1 }] })), 'a finish past the end': packed(text({ finish: 99 })),
+      'huts for miles': packed(text({ blocks: many(1900, { x0: -4000, x1: 4000, z0: -4000, z1: 4000, y: 0, look: 'Huts' }) })), 'too many parts': packed(text({ posts: many(5000, { x: 0, z: 0, radius: 1, top: 1 }) })), 'a wide barrel': packed(text({ rollers: [{ x: 0, z: 0, y: 0, radius: 4000, half: 4000, swing: 1, rate: 1 }] })), 'bad detours': packed(text({ detours: [{ gear: 'Plank', from: 0, points: [7] }] })),
+    }
+    for (const [what, value] of Object.entries(bad)) {
+      const began = Date.now(); await page.evaluate(v => { location.hash = 'level=' + v }, value); await page.waitForSelector('dialog[open] #d-sorry', { timeout: 5000 }).catch(() => assert.fail(`${what} was not refused`)); assert.match(await page.textContent('#d-sorry'), /^That (is not a course|course is too big)/); assert.ok(Date.now() - began < 3000, `${what} took ${Date.now() - began} ms`); await shut()
+    }
+    // A name is only ever words.
+    await page.evaluate(v => { location.hash = 'level=' + v }, packed(text({ name: script }).replace('{', '{"__proto__":{"owned":1},"constructor":{"prototype":{"owned":1}},'))); await page.waitForSelector('#d-guest'); assert.ok(script.startsWith(await page.textContent('#d-guest'))); await page.click('#d-change'); await page.waitForSelector('#desk:not([hidden])'); await page.click('[data-tab=course]'); await page.click('#d-mine'); await page.keyboard.press('Escape'); await page.click('#d-share'); await page.waitForSelector('dialog[open] #d-file'); await page.keyboard.press('Escape'); await page.click('#d-menu'); await page.waitForTimeout(200)
+    assert.equal(await page.evaluate(() => globalThis.owned ?? {}.owned), undefined, 'nothing ran'); assert.equal(await page.locator('img').count(), 0)
+    // Files go through the same door. Nothing refused was saved.
+    await page.click('[data-mode=make]'); for (const [name, buffer] of [['a.json', Buffer.from('nope')], ['b.json', Buffer.alloc(3_000_000, 32)], ['c.json', Buffer.from(bad['very deep'])], ['d.json', Buffer.from([0xff, 0xfe, 0, 1])]]) { const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.click('#make-open')]); await pick.setFiles({ name, mimeType: 'application/json', buffer }); await page.waitForSelector('#d-sorry'); await shut() }
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.shoveCourses).all.length), 1)
+    // Rubbish on the device itself does no harm either, and an unfinished course can still be changed.
+    await page.evaluate(() => { localStorage.shoveCourses = '{"all":[{"id":"../../","name":5},{"id":"aaaaaa","name":"Broken"}],"open":"aaaaaa"}'; localStorage['shoveCourse.aaaaaa'] = '{"name":' }); await page.goto(url + '?b#%zz'); await ready(page); await page.click('[data-mode=make]'); await page.click('#play'); assert.equal((await level(page)).name, 'My course')
+    const half = pier(); half.route[0].x = 400; await page.evaluate(v => { location.hash = 'level=' + v }, packed(half)); await page.waitForSelector('#d-guest'); assert.ok(!await page.isVisible('#d-play'), 'nobody can play an unfinished course'); await page.click('#d-change'); await page.click('[data-tab=course]'); assert.match(await page.textContent('#d-wrong'), /The start is over the water/)
+    assert.deepEqual(wrong.filter(w => !/ERR_|Failed to load/.test(w)), [])
   },
 }

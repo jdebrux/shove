@@ -44,7 +44,7 @@ const [load, list] = await Promise.all([loadRules('race.wasm'), fetch('levels.js
 Object.assign(game, { load, list }); buttons('courses', 'course', list, id => game.travel(id))
 
 /** `#name=value` in the address belongs to a mode. Anything else names a course. */
-const address = () => { try { return decodeURIComponent(location.hash.slice(1)) } catch { return '' } }, known = id => list.some(l => l.id === id)
+const address = () => { const text = location.hash.slice(1); try { return decodeURIComponent(text) } catch { return text } }, known = id => list.some(l => l.id === id)
 function follow(text) {
   const [, name, value] = /^(\w+)=(.*)$/s.exec(text) ?? [], mode = name && MODES.find(m => m.link?.(name, value))
   if (mode) game.use(mode.id)

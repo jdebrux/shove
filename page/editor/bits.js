@@ -13,6 +13,8 @@ export function el(tag, { data, aria, on, icon, ...rest } = {}, ...kids) {
 export function draw(name) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ico'); p.setAttribute('d', ICONS[name]); s.append(p); return s }
 /** A box over everything, which Esc closes. `kids` is given a way to close it. */
 export function sheet(title, kids, onClose) {
+  // One at a time, or closing the top one would show a stale one.
+  document.querySelectorAll('dialog[open]').forEach(o => o.close())
   const d = el('dialog', { className: 'd-sheet' }), shut = () => d.close(); d.append(el('header', {}, el('h2', { textContent: title }), el('button', { className: 'd-plain', icon: 'close', aria: { label: 'Close' }, on: shut })), ...kids(shut))
-  d.addEventListener('close', () => { d.remove(); onClose?.() }); document.body.append(d); d.showModal(); return d
+  d.addEventListener('close', () => { d.remove(); onClose?.() }); document.body.append(d); d.showModal(); d.querySelector('.d-main')?.focus(); return d
 }
