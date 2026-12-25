@@ -15,10 +15,7 @@ pub fn race_close(handle: u64) { let _ = std.hot.try_box_take<rules.World>(handl
 pub fn race_wish(handle: u64, who: u32, x: f32, z: f32, press: u32) {
     let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return }
     defer { std.hot.box_put<rules.World>(handle, move w) }
-    if who.to_u64() >= w.racers.len() || !std.f32.is_finite(x) || !std.f32.is_finite(z) { return }
-    let long = std.f32.max(1.0, std.f32.hypot(x, z))
-    let old = w.racers[who.to_u64()].wish
-    w.racers[who.to_u64()].wish = rules.Wish { x: x / long, z: z / long, jump: old.jump || press & 1 != 0, shove: old.shove || press & 2 != 0, back: old.back || press & 4 != 0, left: old.left || press & 8 != 0, right: old.right || press & 16 != 0 }
+    w.ask(who.to_u64(), rules.Wish { x, z, jump: press & 1 != 0, shove: press & 2 != 0, back: press & 4 != 0, left: press & 8 != 0, right: press & 16 != 0 }.pack())
 }
 
 /// Lets a rival's brain drive a person's racer, or gives it back.

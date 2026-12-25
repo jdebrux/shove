@@ -1,0 +1,38 @@
+namespace rules
+
+test "a wish survives being packed" {
+    for i in 0..32u32 {
+        let w = Wish { x: 0.6, z: -0.8, jump: i & 1 != 0, shove: i & 2 != 0, back: i & 4 != 0, left: i & 8 != 0, right: i & 16 != 0 }
+        let back = Wish.unpack(w.pack())
+        assert std.f32.abs(back.x - 0.6) < 0.01 && std.f32.abs(back.z + 0.8) < 0.01
+        assert back.jump == w.jump && back.shove == w.shove && back.back == w.back && back.left == w.left && back.right == w.right
+        assert back.pack() == w.pack()
+    }
+}
+
+test "standing still packs to exactly nothing" {
+    let still = Wish.unpack(Wish {}.pack())
+    assert still.x == 0.0 && still.z == 0.0
+}
+
+test "no packed wish runs faster than a fair one" (seed: u32) {
+    let w = Wish.unpack(seed)
+    assert std.f32.hypot(w.x, w.z) <= 1.0001
+    for v in [0u32, 255, 65535, 16777215, 4294967295] { let h = Wish.unpack(v); assert std.f32.hypot(h.x, h.z) <= 1.0001 }
+}
+
+test "wishes that are not numbers stand still" {
+    let bad = 0.0 / std.f32.max(0.0, 0.0)
+    let w = Wish.unpack(Wish { x: bad, z: 1.0, jump: true }.pack())
+    assert w.x == 0.0 && w.z == 0.0 && !w.jump
+}
+
+test "a button stays pressed until a tick uses it, and nobody asks for an empty seat" {
+    let w = ready(1, 1, 2)?
+    w.ask(0, Wish { jump: true }.pack())
+    w.ask(0, Wish { z: -1.0 }.pack())
+    assert w.racers[0].wish.jump && w.racers[0].wish.z < -0.9
+    w.ask(9, Wish { jump: true }.pack())
+    w.step()
+    assert !w.racers[0].on && !w.racers[0].wish.jump
+}

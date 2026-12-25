@@ -1,0 +1,35 @@
+/// Wishes as they travel between computers. Everyone's wish goes through here, alone or online, so a race can be replayed anywhere from its wishes.
+namespace rules
+
+/// A wish in 3 bytes: how far along x and along z, from -127 to 127, then the buttons.
+/// The bits of the buttons are jump, shove, back, and the gear in the left and right slots.
+pub const WISH_BYTES: u64 = 3
+const PRESSES: u32 = 31
+
+priv fn squash(v: f32) -> u32 { (std.f32.round(std.f32.clamp(v, -1.0, 1.0) * 127.0) + 128.0).to_u32() }
+priv fn widen(b: u32) -> f32 { std.f32.max(-1.0, (b.to_f32() - 128.0) / 127.0) }
+
+/// Packs a wish into the low 24 bits, with x in the lowest byte.
+pub fn Wish.pack(w: Wish) -> u32 {
+    if !std.f32.is_finite(w.x) || !std.f32.is_finite(w.z) { return Wish {}.pack() }
+    let long = std.f32.max(1.0, std.f32.hypot(w.x, w.z))
+    let press = (if w.jump { 1u32 } else { 0 }) | (if w.shove { 2u32 } else { 0 }) | (if w.back { 4u32 } else { 0 }) | (if w.left { 8u32 } else { 0 }) | (if w.right { 16u32 } else { 0 })
+    squash(w.x / long) | squash(w.z / long) << 8 | press << 16
+}
+
+/// Unpacks any number at all into a wish nobody could gain from. Bits that mean nothing are ignored.
+pub fn Wish.unpack(v: u32) -> Wish {
+    let x = widen(v & 255)
+    let z = widen(v >> 8 & 255)
+    let long = std.f32.max(1.0, std.f32.hypot(x, z))
+    let press = v >> 16 & PRESSES
+    Wish { x: x / long, z: z / long, jump: press & 1 != 0, shove: press & 2 != 0, back: press & 4 != 0, left: press & 8 != 0, right: press & 16 != 0 }
+}
+
+/// Passes on what a person wants. Buttons stay pressed until the next tick uses them.
+pub fn World.ask(mut w: World, who: u64, packed: u32) {
+    if who >= w.racers.len() { return }
+    let old = w.racers[who].wish
+    let new = Wish.unpack(packed)
+    w.racers[who].wish = Wish { x: new.x, z: new.z, jump: old.jump || new.jump, shove: old.shove || new.shove, back: old.back || new.back, left: old.left || new.left, right: old.right || new.right }
+}
