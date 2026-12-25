@@ -1,8 +1,8 @@
 namespace rules
 
-/// A course that comes back past itself: 60 m out at one height, a corner, then back 12 m to the side and 3 m up. With a third leg beyond that.
+/// A course that comes back past itself: 60 m out at one height, a corner, then back 12 m to the side and 3 m up. The third leg makes it a long course.
 priv fn hairpin() -> World fails { BadLevel } {
-    let l = Level.load(raw("{\"name\":\"Hairpin\",\"sea\":-5,\"finish\":5,\"blocks\":[{\"x0\":-5,\"x1\":5,\"z0\":-70,\"z1\":10,\"y\":0},{\"x0\":5,\"x1\":17,\"z0\":-70,\"z1\":-58,\"y\":0},{\"x0\":7,\"x1\":17,\"z0\":-50,\"z1\":10,\"y\":3},{\"x0\":17,\"x1\":40,\"z0\":-10,\"z1\":10,\"y\":3}],\"ramps\":[{\"x0\":7,\"x1\":17,\"z0\":-58,\"z1\":-50,\"y0\":0,\"y1\":3}],\"route\":[{\"x\":0,\"z\":0,\"save\":true},{\"x\":0,\"z\":-64},{\"x\":12,\"z\":-64,\"save\":true},{\"x\":12,\"z\":-46,\"save\":true},{\"x\":12,\"z\":0,\"save\":true},{\"x\":34,\"z\":0},{\"x\":38,\"z\":0}]}"))?
+    let l = Level.load(raw("{\"name\":\"Hairpin\",\"sea\":-5,\"finish\":6,\"blocks\":[{\"x0\":-5,\"x1\":5,\"z0\":-70,\"z1\":10,\"y\":0},{\"x0\":5,\"x1\":17,\"z0\":-70,\"z1\":-58,\"y\":0},{\"x0\":7,\"x1\":17,\"z0\":-50,\"z1\":10,\"y\":3},{\"x0\":17,\"x1\":380,\"z0\":-10,\"z1\":10,\"y\":3}],\"ramps\":[{\"x0\":7,\"x1\":17,\"z0\":-58,\"z1\":-50,\"y0\":0,\"y1\":3}],\"route\":[{\"x\":0,\"z\":0,\"save\":true},{\"x\":0,\"z\":-64},{\"x\":12,\"z\":-64,\"save\":true},{\"x\":12,\"z\":-46,\"save\":true},{\"x\":12,\"z\":0,\"save\":true},{\"x\":34,\"z\":0},{\"x\":360,\"z\":0},{\"x\":370,\"z\":0}]}"))?
     let w = World.new(move l, 1, 1, 1)
     for _ in 0..COUNTDOWN { w.step() }
     move w
@@ -29,6 +29,13 @@ test "standing below a part of the route does not count as being on it" {
     let r = w.racers[0]
     r.x = 6.5
     assert w.refind(mut r) < 9.0 && r.leg == 0
+}
+
+test "a short course leaves people where they are" {
+    let w = hairpin()?
+    w.level.finish = 3
+    stand(mut w, 12.0, 3.0, -20.0)
+    assert w.racers[0].leg == 0
 }
 
 test "rivals keep the race close by a little, and never by much" {

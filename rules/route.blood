@@ -15,9 +15,10 @@ priv fn World.stray(w: World, k: u64, r: Racer) -> (f32, f32) {
 }
 
 /// Moves a racer to the leg they are standing on, if it is clearly not the one they were on. Returns how badly their leg fits.
+/// Only on long courses. The way round a short one is easy to find again, and its races MUST NOT change.
 pub fn World.refind(w: World, mut r: Racer) -> f32 {
     let (here, _) = w.stray(r.leg.to_u64(), r)
-    if here < 11.0 { return here }
+    if here < 11.0 || !w.long() { return here }
     let best = std.f32.min(5.0, here - 6.0)
     let found = here
     let was = r.along
