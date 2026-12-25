@@ -146,6 +146,8 @@ function draw(t) {
   view.rollers.forEach((g, i) => { g.position.x = between(race.rollers[i], t); g.rotation.z = -g.position.x / rollers[i].radius })
   view.poppers.forEach((g, i) => { const up = race.poppers?.[i] ? between(race.poppers[i], t) : 0; g.visible = up > 0; g.position.y = g.userData.y + up * g.userData.high })
   view.rafts.forEach((g, i) => { const d = between(race.rafts[i], t), r = rafts[i]; g.position.x = r.x + (r.turned ? 0 : d); g.position.z = r.z + (r.turned ? d : 0) })
+  // Only the next corner has its arrow, because several at once point every way.
+  const next = view.arrows.find(g => g.userData.mile > race.racers[ME].along - 3); view.arrows.forEach(g => g.visible = g === next)
   view.gates.forEach((g, i) => g.draw(race.gates[i], race, poses, running ? ME : null, chase.lens, game.time, t))
   poses.forEach((p, i) => {
     const g = cast.racers[i]; if (!race.racers[i]) { g.visible = false; return }

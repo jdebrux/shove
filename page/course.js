@@ -97,14 +97,15 @@ export function buildCourse(k, site, place) {
     } else if (p.save && i < level.finish) flat(a, 0.5, 0, M('yellow'), h)
   })
 
-  // Arrows float over sharp corners, higher than anyone can jump.
-  let last = null
+  // Arrows float over sharp corners, higher than anyone can jump. `mile` is how far along the way each one is.
+  const arrows = []; let last = null, mile = 0
   level.route.forEach((p, i) => {
     if (!i || i >= level.finish) return
+    mile += Math.hypot(p.x - level.route[i - 1].x, p.z - level.route[i - 1].z)
     const from = site.heading(i - 1), to = site.heading(i), y = site.ground(p.x, p.z)
     if (from.x * to.x + from.z * to.z > 0.72 || y === null || last && Math.hypot(last.x - p.x, last.z - p.z) < 7 || level.hooks.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 5)) return
     last = p; const g = group(root, p.x, y + 4.7, p.z, 0, Math.atan2(-to.z, to.x)), arrow = (s, deep, m) => put(g, solid([[-1.6, -0.38], [0.2, -0.38], [0.2, -1.05], [1.7, 0], [0.2, 1.05], [0.2, 0.38], [-1.6, 0.38]].map(([x, y]) => [x + Math.sign(x) * s, y + Math.sign(y) * s * 0.9]), deep), m, 0, 0, -deep / 2)
-    arrow(0.2, 0.3, M('navy')); arrow(0, 0.4, bright('yellow'))
+    arrow(0.2, 0.3, M('navy')); arrow(0, 0.4, bright('yellow')); g.userData.mile = mile; arrows.push(g)
   })
 
   // Moving parts. The page moves these, and the rules say where.
@@ -142,5 +143,5 @@ export function buildCourse(k, site, place) {
     if (p.kind === 'Arch') { g.position.y = under(p.x, p.z); put(g, ring(6.8, 0.5, 60, PI), glossy('yellow')); for (let i = 0; i <= 12; i++) { const a = PI * i / 12; put(g, ball(0.32, 16), lit('lamp'), Math.cos(a) * 6.8, Math.sin(a) * 6.8, 0.52) } }
     else { g.position.y = site.floor; (p.kind === 'Tower' ? place.tower : place.wheel)(k, g) }
   }
-  return { rafts, spinners, rollers, poppers }
+  return { rafts, spinners, rollers, poppers, arrows }
 }

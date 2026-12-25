@@ -17,6 +17,9 @@ async function tour(course, spots, options) {
       const seen = await page.evaluate(async () => { const { view, race } = shove, tops = []; let worst = 0; for (let i = 0; i < 90; i++) { await new Promise(requestAnimationFrame); view.poppers.forEach((g, k) => { const up = (g.position.y - g.userData.y) / g.userData.high; tops.push(up); const { was, now } = race.poppers[k]; worst = Math.max(worst, Math.min(was, now) - up, up - Math.max(was, now)) }) } return { worst, low: Math.min(...tops), high: Math.max(...tops) } })
       assert.ok(seen.worst < 0.05 && seen.low < 0.05 && seen.high > 0.95, `poppers are drawn where they are: ${JSON.stringify(seen)}`)
     }
+    // One arrow at a time, over the first corner still ahead.
+    const arrows = await page.evaluate(() => { const { view, race } = shove; return { up: view.arrows.filter(g => g.visible).map(g => g.userData.mile), all: view.arrows.map(g => g.userData.mile), at: race.racers[0].along } })
+    assert.ok(arrows.all.length > 2 && arrows.up.length < 2 && arrows.up[0] === arrows.all.find(m => m > arrows.at - 3), `one arrow at ${stretch}: ${JSON.stringify(arrows)}`)
     // The line at the side MUST show where everyone is.
     const line = await page.evaluate(() => { const box = document.getElementById('progress'), r = box.getBoundingClientRect(), all = [...box.querySelectorAll('svg:not(.flag)')].map(s => { const b = s.getBoundingClientRect(); return { x: b.x, right: b.right, y: b.y + b.height / 2 } }); return { seen: box.checkVisibility(), me: (r.bottom - all[0].y) / r.height, all, low: r.bottom, high: r.top, true: shove.race.racers[0].along } })
     assert.ok(line.seen && line.all.length === 6 && line.me > was, `the line moves on at ${stretch}`); assert.ok(line.all.every(m => m.x >= 0 && m.right < (options ? 200 : 260) && m.y > line.high - 4 && m.y < line.low + 4), 'everyone is on it'); was = line.me
