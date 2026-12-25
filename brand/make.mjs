@@ -8,9 +8,9 @@ const LETTERS = JSON.parse(fs.readFileSync(import.meta.dirname + '/letters.json'
 const save = (name, [x, y, w, h], s) => fs.writeFileSync(`${out}${name}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${Math.round(w * 2)}" height="${Math.round(h * 2)}">${s}</svg>\n`)
 
 const letter = (c, l) => `<path d="${l.d}" fill="${c.ink}" fill-rule="evenodd"/>`, middle = l => (l.box[0] + l.box[2]) / 2
-/** The word runs away, and the V boots the E off the end of it. */
-function logo(c) {
-  const [S, H, O, V, E] = LETTERS, w = 3, size = 0.44, two = (x, gap, a, b) => leg(c, x - gap, -4, ...a, { long: 14, w, size }) + leg(c, x + gap, -4, ...b, { long: 14, w, size })
+/** The word runs away, and the V boots the E off the end of it. `w` is the weight of its lines. */
+function logo(c, w = 3) {
+  const [S, H, O, V, E] = LETTERS, size = 0.44, two = (x, gap, a, b) => leg(c, x - gap, -4, ...a, { long: 14, w, size }) + leg(c, x + gap, -4, ...b, { long: 14, w, size })
   const run = (l, x, y, tilt, gap, a, b) => g(`translate(${x} ${y}) rotate(${tilt} ${middle(l)} 0)`, two(middle(l), gap, a, b) + letter(c, l)), v = middle(V), e = middle(E)
   return run(S, 0, -4, 5, 13, [-46, -80], [20, -4]) + run(H, 2, 0, 3, 23, [-40, -78], [22, -4]) + run(O, 6, -6, 0, 13, [-46, -82], [30, -4])
     + g(`translate(18 0) rotate(-6 ${v} 0)`, leg(c, v - 2, -8, -8, 4, { long: 16, w, size }) + leg(c, v + 12, -30, 80, 86, { long: 22, w, size: 0.5, foot: -10 }) + letter(c, V))
@@ -20,7 +20,9 @@ function logo(c) {
 /** The first letter alone, on a blue tile. */
 function mark(c) { const [S] = LETTERS, x = middle(S); return `<rect x="${x - 78}" y="-112" width="152" height="152" rx="34" fill="${c.paper}"/>` + g(`translate(${x * 0.12} -4) rotate(6 ${x} 0) scale(.88)`, leg(c, x - 13, -4, -46, -80, { long: 14, w: 3.4, size: 0.46 }) + leg(c, x + 13, -4, 34, -6, { long: 14, w: 3.4, size: 0.46 }) + letter(c, S)) }
 
-save('logo', [-14, -132, 530, 168], logo(BLUE))
+// A border of paper cut round it, like a sticker's, so that it stands out from any sky.
+const BORDER = { ink: BLUE.paper, paper: BLUE.paper, pop: BLUE.paper }
+save('logo', [-26, -144, 554, 192], `<g stroke="${BLUE.paper}" stroke-width="18" stroke-linejoin="round">${logo(BORDER, 17)}</g>` + logo(BLUE))
 save('mark', [middle(LETTERS[0]) - 78, -112, 152, 152], mark(FLIP))
 
 /** A sticker is a drawing with a thick border of paper cut round it. Each is named as in page/cast.js. */
