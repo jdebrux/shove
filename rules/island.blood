@@ -12,7 +12,7 @@ pub enum Shape { Bay, Cone, Spine, Scatter, Twins }
 
 /// The pieces that join two grounds. Each is built in island_pieces.blood.
 @derive(Copy, Eq, std.Json)
-pub enum Span { Path, Climb, Stones, Ridge, Barrels, Rafts, Gate, Wave, Bridge, Dip, Gorge, Hooks }
+pub enum Span { Path, Climb, Stones, Ridge, Barrels, Rafts, Gate, Wave, Bridge, Dip, Gorge, Hooks, Belts, Vents }
 
 /// What a join may be. `Main` ones need no gear and stay dry until the end, so every high ground MUST be joined to the jetty by them alone.
 @derive(Copy, Eq, std.Json)

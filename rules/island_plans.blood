@@ -144,7 +144,7 @@ pub fn Island.plan(mut n: Island, mut dice: Dice) {
     for i in 0..n.grounds.len() { n.grounds[i].deep = deep[i] }
     // Grounds that need gear still have a depth, one further than whatever they join.
     for l in n.links { for (to, from) in [(l.a, l.b), (l.b, l.a)] { if n.grounds[to.to_u64()].deep == 999 && n.grounds[from.to_u64()].deep < 999 { n.grounds[to.to_u64()].deep = n.grounds[from.to_u64()].deep + 1 } } }
-    let used: Vec<f32> = [0.0 for _ in 0..12]
+    let used: Vec<f32> = [0.0 for _ in 0..14]
     // A gang of goats needs a bridge to stand on, so one is always looked for first.
     let bridge: Option<u64> = .None
     let best: f32 = 0.0
@@ -181,13 +181,13 @@ pub fn Island.gap(n: Island, a: u32, b: u32) -> f32 {
 }
 
 priv fn Span.slot(s: Span) -> u64 {
-    match s { Span.Path => 0, Span.Climb => 1, Span.Stones => 2, Span.Ridge => 3, Span.Barrels => 4, Span.Rafts => 5, Span.Gate => 6, Span.Wave => 7, Span.Bridge => 8, Span.Dip => 9, Span.Gorge => 10, Span.Hooks => 11 }
+    match s { Span.Path => 0, Span.Climb => 1, Span.Stones => 2, Span.Ridge => 3, Span.Barrels => 4, Span.Rafts => 5, Span.Gate => 6, Span.Wave => 7, Span.Bridge => 8, Span.Dip => 9, Span.Gorge => 10, Span.Hooks => 11, Span.Belts => 12, Span.Vents => 13 }
 }
 
 priv fn Join.choices(j: Join) -> Vec<Span> {
     match j {
         Join.Easy => [Span.Path, Span.Stones, Span.Climb]
-        Join.Main => [Span.Climb, Span.Ridge, Span.Barrels, Span.Rafts, Span.Gate, Span.Wave, Span.Stones, Span.Path]
+        Join.Main => [Span.Climb, Span.Ridge, Span.Barrels, Span.Rafts, Span.Gate, Span.Wave, Span.Belts, Span.Vents, Span.Stones, Span.Path]
         Join.Water => [Span.Rafts, Span.Stones, Span.Rafts, Span.Ridge]
         Join.Low => [Span.Dip, Span.Path, Span.Stones, Span.Climb]
         Join.Cut => [Span.Gorge, Span.Hooks]
@@ -209,6 +209,8 @@ priv fn fits(s: Span, long: f32, ya: f32, yb: f32) -> bool {
         Span.Gate => flat >= 11.5
         Span.Wave => ya == SHORE && yb == SHORE
         Span.Bridge => flat >= 9.0
+        Span.Belts => flat >= 9.0
+        Span.Vents => flat >= 9.5
         Span.Dip => ya >= SHORE && yb >= SHORE && up <= 1.2
         Span.Gorge => up <= 2.4
         Span.Hooks => long >= 12.0

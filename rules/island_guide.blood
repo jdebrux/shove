@@ -70,6 +70,9 @@ pub fn Trip.homeward_time(t: Trip, from: u32, gear: Gear, sea: f32) -> f32 {
 priv fn Trip.ponder(t: Trip, w: World, mut g: Guide) {
     let r = w.racers[0]
     let gear = r.pack[0].gear
+    let here = t.here
+    // Someone down on a beach goes back up to whichever ground it belongs to.
+    if r.y < t.island.grounds[here.to_u64()].y - 0.5 { let best: f32 = 999.0; for i in 0..t.island.grounds.len() { let o = t.island.grounds[i]; let far = std.f32.hypot(o.x - r.x, o.z - r.z); if far < best { best = far; here = i.to_u32() } } }
     let secs = t.secs()
     let last = t.island.rises[2]
     g.goal = Goal.Home
@@ -102,7 +105,7 @@ priv fn Trip.ponder(t: Trip, w: World, mut g: Guide) {
             if sulking && g.only.is_none() { continue }
             let f = t.island.finds[k]
             let to = if p.at == Where.Nest { t.nest_ground(p) } else { f.ground }
-            let .Some(path) = t.island.route(t.here, to, gear, t.island.water(secs + 12.0) - WADE) else { continue }
+            let .Some(path) = t.island.route(here, to, gear, t.island.water(secs + 12.0) - WADE) else { continue }
             let there = measure(path, r.x, r.z) / AMBLE + 3.0
             let sea = t.island.water(secs + there + 15.0) - WADE
             let home = t.homeward_time(to, gear, sea)
@@ -123,7 +126,7 @@ priv fn Trip.ponder(t: Trip, w: World, mut g: Guide) {
         for i in 0..g.seen.len() {
             if g.seen[i] || (g.greed == 0 && t.island.grounds[i].deep > 2) { continue }
             let to = i.to_u32()
-            let .Some(path) = t.island.route(t.here, to, gear, t.island.water(secs + 12.0) - WADE) else { continue }
+            let .Some(path) = t.island.route(here, to, gear, t.island.water(secs + 12.0) - WADE) else { continue }
             let there = measure(path, r.x, r.z) / AMBLE
             let sea = t.island.water(secs + there + 15.0) - WADE
             if secs + there + t.homeward_time(to, gear, sea) + slack > last || t.island.grounds[i].y <= sea { continue }
@@ -132,15 +135,16 @@ priv fn Trip.ponder(t: Trip, w: World, mut g: Guide) {
         }
     }
     if g.goal == Goal.Home {
-        if t.island.route(t.here, 0, gear, t.water - WADE) is .Some(path) { way = path.clone() }
+        if t.island.route(here, 0, gear, t.water - WADE) is .Some(path) { way = path.clone() }
         way.push(Step { x: 0.0, z: 13.0 })
         way.push(Step { x: 0.0, z: t.island.boat.z })
     }
     // Corners are full of things, and the cross through the middle is not.
-    let me = t.island.grounds[t.here.to_u64()]
+    let me = t.island.grounds[here.to_u64()]
     g.path = []
-    if r.z > me.half && t.here == 0 { if g.goal != Goal.Home { g.path.push(Step { x: 0.0, z: me.half - 1.0 }) } }
-    else if std.f32.abs(r.x - me.x) > 2.4 && std.f32.abs(r.z - me.z) > 2.4 { g.path.push(Step { x: me.x, z: me.z }) }
+    if r.z > me.half && here == 0 { if g.goal != Goal.Home { g.path.push(Step { x: 0.0, z: me.half - 1.0 }) } }
+    // From down on the beach, the way on starts back up in the middle.
+    else if r.y < me.y - 0.5 || (std.f32.abs(r.x - me.x) > 2.4 && std.f32.abs(r.z - me.z) > 2.4) { g.path.push(Step { x: me.x, z: me.z }) }
     for s in way { g.path.push(s) }
 }
 
@@ -154,7 +158,9 @@ pub fn Trip.guide(mut t: Trip, mut w: World, mut g: Guide) {
     if r.on { g.seen[t.here.to_u64()] = true }
     if r.out > 0.0 { g.goal = Goal.Think; return }
     if r.stun > 0.0 { return }
-    g.long += DT
+    // Pushing at a wall gets nowhere, so that is given up much sooner.
+    let walled = r.on && std.f32.hypot(r.vx, r.vz) < 0.4 && std.f32.hypot(r.wish.x, r.wish.z) > 0.3
+    g.long += if walled { DT * 6.0 } else { DT }
     // Being robbed, or washed back, changes everything.
     let lost = g.goal == Goal.Fetch && t.pieces[g.want].at != Where.Lying && t.pieces[g.want].at != Where.Nest
     // Setting off again at once can meet the same bar at the same moment for ever.
@@ -191,6 +197,10 @@ priv fn World.meets(w: World, r: Racer, ahead: f32) -> bool {
         let on = w.roll_v[k] * ahead
         let (roll, axle) = if c.turned { (z - cz - on, x - cx) } else { (x - cx - on, z - cz) }
         if std.f32.abs(roll) < c.radius + 0.5 && std.f32.abs(axle) < c.half + 0.5 && std.f32.abs(c.y - r.y) < 2.0 { return true }
+    }
+    for k in 0..w.level.poppers.len() {
+        let p = w.level.poppers[k]
+        if std.f32.hypot(x - p.x, z - p.z) < p.radius + 0.45 && std.f32.abs(p.y - r.y) < 1.0 && w.pop_at(k, ahead) > 0.1 { return true }
     }
     false
 }
@@ -251,7 +261,11 @@ priv fn Trip.take_step(t: Trip, w: World, mut g: Guide, r: Racer) -> Wish {
                 wish = if w.floor(r.x + bx / d * 0.8, r.z + bz / d * 0.8).y < r.y - 1.0 { Wish {} } else { Wish { x: bx / d * 0.4, z: bz / d * 0.4 } }
             }
         }
-        Act.Hop => { wish = toward(r, s.x, s.z, std.f32.clamp(d / 1.0, 0.3, 1.0)); if r.on && lip < -1.0 { wish.jump = true } }
+        Act.Hop => {
+            // Too fast a start would go right over a small rock.
+            wish = if r.on { toward(r, s.x, s.z, std.f32.clamp(d / 6.0, 0.4, 1.0)) } else { toward(r, s.x - r.vx * 0.14, s.z - r.vz * 0.14, 1.0) }
+            if r.on && lip < -1.0 { wish.jump = true }
+        }
         Act.Raft => {
             let q = w.level.rafts[s.n.to_u64()]
             let air: f32 = 0.62
