@@ -35,6 +35,8 @@ pub struct Wish {
     pub jump: bool = false, pub shove: bool = false
     /// Go back to the last save point.
     pub back: bool = false
+    /// Use the gear in each slot.
+    pub left: bool = false, pub right: bool = false
 }
 
 @derive(Copy)
@@ -54,17 +56,25 @@ pub struct Racer {
     /// The tick they finished on, or 0.
     pub finish: u32 = 0
     pub falls: u32 = 0, pub shoves: u32 = 0
+    pub pack: [Slot; 2] = [Slot {}, Slot {}]
+    /// Seconds left of being pulled to `hook`, of a rope out to `prey`, and until the grapple works again.
+    pub line: f32 = 0.0, pub cast: f32 = 0.0, pub tired: f32 = 0.0
+    pub hook: u32 = 0, pub prey: u32 = 0
+    pub steals: u32 = 0, pub lost: u32 = 0
     /// Rivals only.
     pub rival: bool = false, pub lane: f32 = 0.0, pub skill: f32 = 1.0, pub boost: f32 = 1.0
     pub dodge: f32 = 0.0, pub dodge_way: f32 = 1.0, pub hop: f32 = 0.0, pub miss: f32 = 0.0
     /// The furthest they have got since they last came back, and how long ago.
-    pub best: f32 = 0.0, pub idle: f32 = 0.0
+    pub best: f32 = 0.0, pub idle: f32 = 0.0, pub wait: f32 = 0.0
+    /// The detour they are on, counting from 1, the point they are heading for, and the last one they thought about.
+    pub way: u32 = 0, pub step: u32 = 0, pub tried: u32 = 0
 }
 
 pub struct World {
     pub level: Level
     pub racers: Vec<Racer>
     pub events: Vec<Event>
+    pub loose: Vec<Loose>, pub planks: Vec<Laid>
     pub tick: u32
     /// Ticks since the start signal.
     pub clock: u32
@@ -90,7 +100,7 @@ pub fn World.new(move level: Level, seed: u32, people: u32, total: u32) -> World
     let spin: Vec<f32> = [s.angle for s in level.spinners]
     let roll_d: Vec<f32> = [0.0 for _ in level.rollers]
     let roll_v: Vec<f32> = [0.0 for _ in level.rollers]
-    let w = World { level: move level, racers: [], events: [], tick: 0, clock: 0, countdown: COUNTDOWN, raft_d: move raft_d, raft_v: move raft_v, spin: move spin, roll_d: move roll_d, roll_v: move roll_v, miles: move miles, rng: mix(2166136261, seed) | 1 }
+    let w = World { level: move level, racers: [], events: [], loose: [], planks: [], tick: 0, clock: 0, countdown: COUNTDOWN, raft_d: move raft_d, raft_v: move raft_v, spin: move spin, roll_d: move roll_d, roll_v: move roll_v, miles: move miles, rng: mix(2166136261, seed) | 1 }
     w.move_parts()
     let a = w.level.route[0]
     let (dx, dz) = w.heading(0)
@@ -106,6 +116,9 @@ pub fn World.new(move level: Level, seed: u32, people: u32, total: u32) -> World
         let lean = w.roll() - 0.5
         w.racers.push(Racer { x, y: w.floor(x, z).y, z, face: std.f32.atan2(dx, dz), rival, lane: LANES[i % 8] + lean * 2.0, skill: 0.92 + 0.08 * keen })
     }
+    // Rivals bring one or the other in turn, so there is always something to steal.
+    let first = if w.roll() < 0.5 { 0u64 } else { 1 }
+    for i in 0..w.racers.len() { w.equip(i, if (i + first) % 2 == 0 || !w.racers[i].rival { Gear.Plank } else { Gear.Grapple }) }
     move w
 }
 
@@ -169,6 +182,8 @@ priv fn World.wall(w: World, x: f32, z: f32) -> Floor {
         let (rx, rz) = w.raft_at(i, 0.0)
         if std.f32.abs(x - rx) < r.half_x && std.f32.abs(z - rz) < r.half_z && r.y > f.y { f.y = r.y; f.curved = false; f.raft = i.to_u32() }
     }
+    let plank = w.boards(x, z)
+    if plank > f.y { f.y = plank; f.curved = false; f.raft = NO_RAFT }
     f
 }
 
@@ -214,7 +229,7 @@ priv fn round(p: Post, y: f32, mut nx: f32, mut nz: f32) {
     if d < keep && d > 0.001 && y < p.top { nx = p.x + dx / d * keep; nz = p.z + dz / d * keep }
 }
 
-priv fn World.say(mut w: World, cue: u32, who: u64, r: Racer, force: f32) {
+pub fn World.say(mut w: World, cue: u32, who: u64, r: Racer, force: f32) {
     w.events.push(Event { cue, who: who.to_u32(), x: r.x, y: r.y, z: r.z, force })
 }
 
@@ -230,6 +245,7 @@ pub fn World.step(mut w: World) {
         w.act(i)
     }
     w.part_racers()
+    w.move_gear()
 }
 
 pub fn wrap(a: f32) -> f32 { a - std.f32.TAU * std.f32.round(a / std.f32.TAU) }
@@ -248,9 +264,20 @@ priv fn World.act(mut w: World, i: u64) {
     r.rest = std.f32.max(0.0, r.rest - DT)
     r.late = std.f32.max(0.0, r.late - DT)
     r.early = std.f32.max(0.0, r.early - DT)
+    r.cast = std.f32.max(0.0, r.cast - DT)
+    r.tired = std.f32.max(0.0, r.tired - DT)
+
+    let wish = r.wish
+    if wish.left { r = w.use_slot(i, 0, r) }
+    if wish.right { r = w.use_slot(i, 1, r) }
+    if r.line > 0.0 { r = w.reel(r, wish.jump) }
+    r.wish.left = false
+    r.wish.right = false
+    let reeling = r.line > 0.0
+    // Holding a rope to someone else means standing still.
+    if r.cast > 0.0 { wish.x = 0.0; wish.z = 0.0 }
 
     // Steer towards the wished speed.
-    let wish = r.wish
     r.wish.jump = false
     r.wish.shove = false
     r.wish.back = false
@@ -261,7 +288,7 @@ priv fn World.act(mut w: World, i: u64) {
     let az = wish.z * TOP_SPEED * r.boost - r.vz
     let need = std.f32.hypot(ax, az)
     let can = (if much > 0.05 { PUSH_OFF } else if r.on { GRIP } else { 1.0 }) * control * DT
-    if need > 0.0 {
+    if need > 0.0 && !reeling {
         let k = std.f32.min(1.0, can / need)
         r.vx += ax * k
         r.vz += az * k
@@ -298,9 +325,9 @@ priv fn World.act(mut w: World, i: u64) {
     for f in w.level.rails { fence(f, mut r, mut nx, mut nz) }
     for c in w.level.curves { fence(lip(c), mut r, mut nx, mut nz) }
     let side = w.wall(nx + std.f32.signum(r.vx) * BODY, r.z)
-    if side.y > r.y + STEP && !side.curved { nx = r.x; r.vx = 0.0 }
+    if side.y > r.y + STEP && !side.curved { nx = r.x; r.vx = 0.0; r.line = 0.0 }
     let ahead = w.wall(nx, nz + std.f32.signum(r.vz) * BODY)
-    if ahead.y > r.y + STEP && !ahead.curved { nz = r.z; r.vz = 0.0 }
+    if ahead.y > r.y + STEP && !ahead.curved { nz = r.z; r.vz = 0.0; r.line = 0.0 }
     for p in w.level.posts { round(p, r.y, mut nx, mut nz) }
     for s in w.level.spinners { round(hub(s), r.y, mut nx, mut nz) }
     r.x = nx
@@ -323,9 +350,9 @@ priv fn World.act(mut w: World, i: u64) {
             r.vy += (std.f32.clamp(up / DT, -12.0, 12.0) - r.vy) * 0.5
         }
     } else {
-        r.vy -= (if r.vy < 0.0 { FALL } else { GRAVITY }) * DT
+        if !reeling { r.vy -= (if r.vy < 0.0 { FALL } else { GRAVITY }) * DT }
         r.y += r.vy * DT
-        if r.vy <= 0.0 && r.y <= floor.y && floor.y - r.y < 0.75 {
+        if !reeling && r.vy <= 0.0 && r.y <= floor.y && floor.y - r.y < 0.75 {
             w.say(LANDED, i, r, std.f32.clamp(-r.vy / 14.0, 0.0, 1.0))
             r.y = floor.y
             r.ground = floor.y
@@ -372,7 +399,7 @@ priv fn World.placed(mut w: World, i: u64, r: Racer) -> Racer {
     out
 }
 
-/// Puts a racer back at their last save point, dropping in from above.
+/// Puts a racer back at their last save point, dropping in from above. They are safe for long enough to pass whatever knocked them off.
 pub fn World.returned(w: World, r: Racer) -> Racer {
     let p = w.level.route[r.save.to_u64()]
     let (dx, dz) = w.heading(r.save)
@@ -380,7 +407,7 @@ pub fn World.returned(w: World, r: Racer) -> Racer {
     let x = p.x - dz * across
     let z = p.z + dx * across
     let y = w.floor(x, z).y
-    Racer { x, z, y: (if y > w.level.sea { y } else { w.level.sea + 6.0 }) + 2.5, vx: 0.0, vy: 0.0, vz: 0.0, on: false, stun: 0.0, out: 0.0, safe: 1.5, leg: r.save, along: w.miles[r.save.to_u64()], best: 0.0, idle: 0.0, face: std.f32.atan2(dx, dz), ..r }
+    Racer { x, z, y: (if y > w.level.sea { y } else { w.level.sea + 6.0 }) + 2.5, vx: 0.0, vy: 0.0, vz: 0.0, on: false, stun: 0.0, out: 0.0, line: 0.0, cast: 0.0, way: 0, wait: (w.tick % 53).to_f32() * 0.01, safe: 2.6, leg: r.save, along: w.miles[r.save.to_u64()], best: 0.0, idle: 0.0, face: std.f32.atan2(dx, dz), ..r }
 }
 
 /// Knocks a racer flying, unless they were hit a moment ago. Says whether it landed.
@@ -393,6 +420,7 @@ pub fn World.knock(mut w: World, i: u64, vx: f32, vz: f32, up: f32, stun: f32) -
     r.on = false
     r.stun = stun
     r.safe = stun + 0.9
+    r.line = 0.0
     w.racers[i] = r
     w.say(KNOCKED, i, r, 1.0)
     true
@@ -412,7 +440,7 @@ pub fn World.shove(mut w: World, i: u64, r: Racer) -> Racer {
         let dx = o.x - r.x
         let dz = o.z - r.z
         let d = std.f32.hypot(dx, dz)
-        if d < 2.2 && std.f32.abs(o.y - r.y) < 1.4 && dx * fx + dz * fz > d * 0.3 && w.knock(j, fx * 13.0, fz * 13.0, 6.0, 0.75) { me.shoves += 1 }
+        if d < 2.2 && std.f32.abs(o.y - r.y) < 1.4 && dx * fx + dz * fz > d * 0.3 && w.knock(j, fx * 13.0, fz * 13.0, 6.0, 0.75) { me.shoves += 1; w.spill(j, fx, fz) }
     }
     me
 }
@@ -472,7 +500,10 @@ pub fn World.print(w: World) -> u32 {
     let h: u32 = 2166136261
     for r in w.racers {
         for v in [r.x, r.y, r.z, r.vx, r.vy, r.vz, r.face, r.along] { h = mix(h, v.to_bits()) }
-        for v in [r.save, r.finish, r.falls, r.shoves] { h = mix(h, v) }
+        for v in [r.save, r.finish, r.falls, r.shoves, r.steals, r.lost] { h = mix(h, v) }
+        for s in r.pack { h = mix(h, if s.gear == Gear.None { 99 } else { s.owner }) }
     }
+    for g in w.loose { for v in [g.x, g.y, g.z] { h = mix(h, v.to_bits()) } }
+    for p in w.planks { for v in [p.x0, p.z0, p.x1, p.z1] { h = mix(h, v.to_bits()) } }
     mix(h, w.rng)
 }

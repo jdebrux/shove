@@ -242,3 +242,191 @@ test "a turned raft carries a racer along z, and a turned roller knocks them alo
     }
     assert hit
 }
+
+/// Two decks with a 7.8 m gap between them, too wide to jump, and a wall behind the start.
+priv fn gap(more: str) -> str {
+    "{\"name\":\"Gap\",\"sea\":-5,\"finish\":2,\"blocks\":[{\"x0\":-8,\"x1\":8,\"z0\":-20,\"z1\":30,\"y\":0},{\"x0\":-8,\"x1\":8,\"z0\":-60,\"z1\":-27.8,\"y\":1},{\"x0\":-8,\"x1\":8,\"z0\":20,\"z1\":26,\"y\":2.8,\"look\":\"Wall\"}],\"route\":[{\"x\":0,\"z\":0,\"save\":true},{\"x\":0,\"z\":-30},{\"x\":0,\"z\":-50}]${more}}"
+}
+
+/// People in the gap level with the countdown over, all standing well apart. The first is at the edge, facing the gap.
+priv fn brink(more: str, people: u32, gear: Gear) -> World fails { BadLevel } {
+    let w = World.new(Level.load(raw(gap(more)))?, 1, people, people)
+    for i in 0..w.racers.len() { w.equip(i, gear) }
+    for _ in 0..COUNTDOWN { w.step() }
+    for i in 0..w.racers.len() { w.racers[i] = Racer { x: i.to_f32() * 4.0 - 4.0, y: 0.0, z: 10.0, face: std.f32.PI, pack: w.racers[i].pack } }
+    w.racers[0].x = 0.0
+    w.racers[0].z = -18.5
+    move w
+}
+
+priv fn press(mut w: World, i: u64) { w.racers[i].wish.left = true; w.step() }
+
+test "the gap is too wide to jump, and a plank crosses it" {
+    let w = brink("", 1, Gear.Plank)?
+    w.racers[0].z = -10.0
+    for _ in 0..200 { w.racers[0].wish = Wish { z: -1.0, jump: w.racers[0].z < -19.7 }; w.step(); if w.racers[0].out > 0.0 { break } }
+    assert w.racers[0].out > 0.0
+    let v = brink("", 1, Gear.Plank)?
+    press(mut v, 0)
+    assert heard(v, LAID, 0) && v.planks.len() == 1 && v.racers[0].pack[0].down
+    run(mut v, 0.0, -1.0, 90)
+    assert v.racers[0].z < -28.0 && v.racers[0].falls == 0
+    press(mut v, 0)
+    assert heard(v, PULLED, 0) && v.planks.len() == 0 && !v.racers[0].pack[0].down
+}
+
+test "taking a plank up drops whoever is on it" {
+    let w = brink("", 2, Gear.Plank)?
+    press(mut w, 0)
+    w.racers[1].x = 0.0
+    w.racers[1].z = -24.0
+    w.racers[1].y = w.floor(0.0, -24.0).y
+    w.step()
+    assert w.racers[1].on && w.racers[1].y > 0.3
+    press(mut w, 0)
+    for _ in 0..60 { w.step() }
+    assert w.racers[1].falls == 1
+}
+
+test "a plank squares itself up, and leans on a wall" {
+    let w = brink("", 1, Gear.Plank)?
+    w.racers[0].face = std.f32.PI - 0.3
+    if w.span(w.racers[0]) is .Some(p) { assert std.f32.abs(p.x0 - p.x1) < 0.01 && p.z1 < -28.0 && p.z0 > -20.0 } else { assert false }
+    w.racers[0].z = 0.0
+    assert w.span(w.racers[0]).is_none()
+    w.racers[0].z = 17.0
+    w.racers[0].face = 0.0
+    press(mut w, 0)
+    run(mut w, 0.0, 1.0, 40)
+    assert w.racers[0].y == 2.8f32 && w.racers[0].on
+}
+
+test "a plank does not pass through a fence" {
+    let w = brink(",\"rails\":[{\"x0\":-8,\"z0\":-19.8,\"x1\":8,\"z1\":-19.8,\"y\":0}]", 1, Gear.Plank)?
+    press(mut w, 0)
+    assert heard(w, NOPE, 0) && w.planks.len() == 0
+}
+
+test "a plank left behind comes back by itself" {
+    let w = brink("", 1, Gear.Plank)?
+    press(mut w, 0)
+    for _ in 0..900 { w.step() }
+    assert w.planks.len() == 0 && !w.racers[0].pack[0].down && w.racers[0].pack[0].gear == Gear.Plank
+    press(mut w, 0)
+    assert w.planks.len() == 1
+    w.racers[0].z = 12.0
+    w.step()
+    assert w.planks.len() == 0
+}
+
+test "a grapple reaches a high place, and not through a wall" {
+    let hook = ",\"hooks\":[{\"x\":0,\"y\":8,\"z\":-28}]"
+    let w = brink(hook, 1, Gear.Grapple)?
+    press(mut w, 0)
+    assert heard(w, HOOKED, 0) && w.racers[0].line > 0.0
+    for _ in 0..90 { run(mut w, 0.0, -1.0, 1); if w.racers[0].on { break } }
+    assert w.racers[0].on && w.racers[0].z < -28.0 && w.racers[0].falls == 0
+    // Facing away, or with a wall between, it finds nothing.
+    let v = brink(hook, 1, Gear.Grapple)?
+    v.racers[0].face = 0.0
+    press(mut v, 0)
+    assert heard(v, NOPE, 0)
+    let u = brink(",\"hooks\":[{\"x\":0,\"y\":3,\"z\":28}]", 1, Gear.Grapple)?
+    u.racers[0].z = 17.0
+    u.racers[0].face = 0.0
+    assert u.aim(0).is_none()
+}
+
+test "a grapple hauls a racer back, then needs a rest" {
+    let w = brink("", 2, Gear.Grapple)?
+    w.racers[0].z = 0.0
+    w.racers[1].x = 0.0
+    w.racers[1].z = -8.0
+    press(mut w, 0)
+    assert heard(w, YANKED, 0) && w.racers[1].vz > 5.0 && w.racers[1].pack[0].gear == Gear.Grapple
+    for _ in 0..120 { w.step() }
+    w.racers[1].z = -8.0
+    assert w.aim(0).is_some()
+    press(mut w, 0)
+    assert heard(w, NOPE, 0) && !heard(w, YANKED, 0)
+    for _ in 0..120 { w.step() }
+    press(mut w, 0)
+    assert heard(w, YANKED, 0)
+}
+
+test "gear never makes a runner faster" {
+    for gear in [Gear.None, Gear.Plank, Gear.Grapple] {
+        let w = brink("", 1, gear)?
+        w.racers[0].pack[1] = Slot { gear, owner: 0 }
+        w.racers[0].z = 14.0
+        let best: f32 = 0.0
+        for _ in 0..300 {
+            w.racers[0].wish = Wish { z: -1.0, left: w.racers[0].z < -16.0 && w.planks.len() == 0 }
+            w.step()
+            if w.racers[0].on { best = std.f32.max(best, std.f32.hypot(w.racers[0].vx, w.racers[0].vz)) }
+        }
+        // Stepping down off the end of a plank pulls a little, as any slope does.
+        assert best > TOP_SPEED - 0.1 && best < TOP_SPEED + 0.15
+        assert (w.planks.len() == 1 && w.racers[0].z < -28.0) == (gear == Gear.Plank)
+    }
+}
+
+test "a shove knocks gear loose, whoever reaches it keeps it, and shoving them gets it back" {
+    let w = brink("", 2, Gear.Plank)?
+    w.equip(0, Gear.Grapple)
+    assert w.racers[0].pack[0].gear == Gear.Plank
+    w.racers[0].z = 0.0
+    w.racers[1].x = 0.0
+    w.racers[1].z = -1.5
+    w.racers[0].wish.shove = true
+    w.step()
+    assert heard(w, DROPPED, 1) && w.loose.len() == 1 && w.racers[1].holds(Gear.Plank) == 2 && w.racers[1].lost == 1
+    for _ in 0..120 { if w.loose.len() > 0 { let g = w.loose[0]; let d = std.f32.max(0.1, std.f32.hypot(g.x - w.racers[0].x, g.z - w.racers[0].z)); w.racers[0].wish = Wish { x: (g.x - w.racers[0].x) / d, z: (g.z - w.racers[0].z) / d } }; w.step(); if heard(w, TOOK, 0) { break } }
+    assert w.racers[0].pack[1].gear == Gear.Plank && w.racers[0].pack[1].owner == 1 && w.racers[0].steals == 1
+    // The thief loses what they stole before what they brought.
+    w.spill(0, 0.0, 1.0)
+    assert w.racers[0].pack[0].owner == 0 && w.racers[0].pack[0].gear == Gear.Plank && w.racers[0].pack[1].gear == Gear.None && w.loose[0].owner == 1
+}
+
+test "gear that sinks, or that nobody wants, goes back to whoever brought it" {
+    let w = brink("", 2, Gear.Plank)?
+    w.spill(1, 0.0, 0.0)
+    w.racers[1].x = 7.0
+    w.racers[1].z = 14.0
+    for _ in 0..540 { w.step() }
+    assert w.racers[1].pack[0].gear == Gear.None
+    for _ in 0..10 { w.step() }
+    assert w.racers[1].pack[0].gear == Gear.Plank && w.racers[1].pack[0].owner == 1 && w.loose.len() == 0
+    w.racers[1].z = -21.0
+    w.racers[1].y = 0.0
+    w.spill(1, 0.0, -1.0)
+    w.racers[1].z = 10.0
+    for _ in 0..120 { w.step() }
+    assert w.racers[1].pack[0].gear == Gear.Plank
+}
+
+test "no gear is ever lost or copied" (seed: u64) {
+    let w = ready(seed.to_u32(), 0, 12)?
+    for _ in 0..1800 {
+        w.step()
+        let seen: Vec<u32> = [0 for _ in w.racers]
+        for r in w.racers { for s in r.pack { if s.gear != Gear.None { seen[s.owner.to_u64()] += 1 } } }
+        for g in w.loose { seen[g.owner.to_u64()] += 1 }
+        for n in seen { assert n == 1 }
+        for p in w.planks { assert w.racers[p.who.to_u64()].pack[p.slot.to_u64()].down }
+    }
+}
+
+test "gear cannot be chosen after the start" {
+    let w = ready(1, 1, 2)?
+    w.equip(0, Gear.Grapple)
+    assert w.racers[0].pack[0].gear == Gear.Plank
+}
+
+test "bad hooks and detours are refused" {
+    assert refused(gap(",\"hooks\":[{\"x\":1e9,\"y\":0,\"z\":0}]")) != ""
+    assert refused(gap(",\"detours\":[{\"gear\":\"Plank\",\"from\":2,\"points\":[{\"x\":0,\"z\":0}]}]")) != ""
+    assert refused(gap(",\"detours\":[{\"gear\":\"Plank\",\"from\":0,\"points\":[]}]")) != ""
+    assert refused(gap(",\"detours\":[{\"gear\":\"None\",\"from\":0,\"points\":[{\"x\":0,\"z\":0}]}]")) != ""
+    assert refused(gap(",\"detours\":[{\"gear\":\"Plank\",\"from\":0,\"points\":[{\"x\":0,\"z\":0}]}]")) == ""
+}

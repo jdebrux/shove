@@ -54,6 +54,14 @@ pub enum Kind { Arch, Tower, Wheel }
 @derive(Copy, std.Json)
 pub struct Prop { pub kind: Kind, pub x: f32, pub z: f32, pub turn: f32 = 0.0, pub size: f32 = 1.0 }
 
+/// Something for a grapple to catch.
+@derive(Copy, std.Json)
+pub struct Hook { pub x: f32, pub y: f32, pub z: f32 }
+
+/// Another way round for rivals who carry the right gear. They may take it from route point `from`. People find their own way.
+@derive(std.Json)
+pub struct Detour { pub gear: Gear, pub from: u32, pub points: Vec<Point> }
+
 @derive(std.Json)
 pub struct Level {
     pub name: str
@@ -74,6 +82,8 @@ pub struct Level {
     pub spinners: Vec<Spinner> = []
     pub rollers: Vec<Roller> = []
     pub props: Vec<Prop> = []
+    pub hooks: Vec<Hook> = []
+    pub detours: Vec<Detour> = []
 }
 
 pub struct BadLevel { pub why: str }
@@ -86,7 +96,8 @@ const FAR: f32 = 5000.0
 pub fn Level.load(bytes: [u8]) -> Level fails { BadLevel } {
     if bytes.len() > MOST_BYTES { fail BadLevel { why: "the level is too big" } }
     let l = try { std.json.decode_bytes<Level>(bytes)? } catch { std.json.Bad => fail BadLevel { why: "the level is not valid JSON of the right shape" } }
-    let parts = l.blocks.len() + l.ramps.len() + l.curves.len() + l.rails.len() + l.posts.len() + l.rafts.len() + l.spinners.len() + l.rollers.len() + l.props.len() + l.route.len()
+    let parts = l.blocks.len() + l.ramps.len() + l.curves.len() + l.rails.len() + l.posts.len() + l.rafts.len() + l.spinners.len() + l.rollers.len() + l.props.len() + l.route.len() + l.hooks.len() + l.detours.len()
+    for d in l.detours { parts += d.points.len() }
     if parts > MOST_PARTS { fail BadLevel { why: "the level has too many parts" } }
     if l.route.len() < 2 { fail BadLevel { why: "the route needs at least two points" } }
     if l.finish == 0 || l.finish.to_u64() >= l.route.len() { fail BadLevel { why: "the finish must be a route point after the first" } }
@@ -103,6 +114,11 @@ pub fn Level.load(bytes: [u8]) -> Level fails { BadLevel } {
     for s in l.spinners { ok = ok && near(s.x) && near(s.z) && near(s.top) && size(s.half) && pace(s.half, s.rate) && near(s.angle) }
     for r in l.rollers { ok = ok && near(r.x) && near(r.z) && near(r.y) && size(r.radius) && size(r.half) && pace(r.swing, r.rate) && near(r.phase) }
     for p in l.route { ok = ok && near(p.x) && near(p.z) && p.wide >= 0.0 && p.wide <= 1.0 }
+    for h in l.hooks { ok = ok && near(h.x) && near(h.y) && near(h.z) }
+    for d in l.detours {
+        ok = ok && d.gear != Gear.None && d.from.to_u64() + 1 < l.route.len() && d.points.len() > 0
+        for p in d.points { ok = ok && near(p.x) && near(p.z) }
+    }
     for i in 1..l.route.len() { ok = ok && std.f32.hypot(l.route[i].x - l.route[i - 1].x, l.route[i].z - l.route[i - 1].z) > 0.5 }
     if !ok { fail BadLevel { why: "a number in the level is out of range" } }
     for p in l.route { if p.save && l.ground(p.x, p.z).y <= l.sea { fail BadLevel { why: "every save point needs solid ground under it" } } }

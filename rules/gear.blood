@@ -1,0 +1,309 @@
+/// Gear: what racers bring, how it comes loose, and what each piece does.
+/// It opens routes and causes trouble. It MUST NOT make anyone run faster or jump higher.
+namespace rules
+
+@derive(Copy, Eq, std.Json)
+pub enum Gear { None, Plank, Grapple }
+
+/// A place to carry one piece.
+@derive(Copy)
+pub struct Slot {
+    pub gear: Gear = Gear.None
+    /// Who brought it.
+    pub owner: u32 = 0
+    /// The tick it was picked up. The newest piece is the first to be knocked loose.
+    pub since: u32 = 0
+    /// Whether this plank is lying across something.
+    pub down: bool = false
+}
+
+/// Gear that nobody is carrying.
+@derive(Copy)
+pub struct Loose {
+    pub gear: Gear, pub owner: u32
+    /// Who dropped it. They cannot snatch it straight back.
+    pub from: u32
+    pub x: f32, pub y: f32, pub z: f32
+    pub vx: f32, pub vy: f32, pub vz: f32
+    pub age: f32 = 0.0
+    /// Sunk, or left too long. It is on its way back to whoever brought it.
+    pub gone: bool = false
+}
+
+/// A plank lying across something, from one end to the other.
+@derive(Copy)
+pub struct Laid { pub who: u32, pub slot: u32, pub x0: f32, pub y0: f32, pub z0: f32, pub x1: f32, pub y1: f32, pub z1: f32, pub left: f32 }
+
+/// What a grapple would catch: a hook, or a racer.
+@derive(Copy)
+pub struct Aim { pub hook: bool, pub id: u32, pub x: f32, pub y: f32, pub z: f32 }
+
+pub const LAID: u32 = 8
+pub const PULLED: u32 = 9
+pub const HOOKED: u32 = 10
+/// For these three, `force` is the number of the other racer: who was caught, or who brought the gear.
+pub const YANKED: u32 = 11
+pub const DROPPED: u32 = 12
+pub const TOOK: u32 = 13
+pub const HOME: u32 = 14
+/// Pressed, but there was nothing to use it on.
+pub const NOPE: u32 = 15
+
+/// The widest gap a plank crosses, and the highest wall it leans on.
+const PLANK_REACH: f32 = 9.2
+const PLANK_CLIMB: f32 = 3.0
+/// How far ahead to look for an edge, in quarter metres. Runners cover this in 0.7 s, which MUST be time enough to react.
+const PLANK_SEES: i32 = 26
+const PLANK_HALF: f32 = 0.8
+const PLANK_STAYS: f32 = 14.0
+const PLANK_LEASH: f32 = 26.0
+const ROPE: f32 = 15.0
+const ROPE_SPEED: f32 = 17.0
+/// How far feet hang below a hook.
+const HANG: f32 = 1.6
+const YANK_REACH: f32 = 10.0
+const YANK_REST: f32 = 4.0
+/// Unclaimed gear goes home after this long.
+const LOST_AFTER: f32 = 9.0
+
+/// The slot a racer carries something in, or 2 if they do not have it.
+pub fn Racer.holds(r: Racer, gear: Gear) -> u64 {
+    for n in 0..2 { if r.pack[n].gear == gear { return n } }
+    2
+}
+
+/// Chooses what someone brings. It does nothing once the race has started.
+pub fn World.equip(mut w: World, who: u64, gear: Gear) {
+    if w.countdown > 0 && who < w.racers.len() { w.racers[who].pack = [Slot { gear, owner: who.to_u32() }, Slot {}] }
+}
+
+/// The height of a plank at a spot, if one lies there.
+pub fn World.boards(w: World, x: f32, z: f32) -> f32 {
+    let y = NOTHING
+    for p in w.planks {
+        let dx = p.x1 - p.x0
+        let dz = p.z1 - p.z0
+        let long = std.f32.hypot(dx, dz)
+        let t = ((x - p.x0) * dx + (z - p.z0) * dz) / (long * long)
+        if t > 0.0 && t < 1.0 && std.f32.abs((x - p.x0) * dz - (z - p.z0) * dx) < PLANK_HALF * long { y = std.f32.max(y, p.y0 + (p.y1 - p.y0) * t + 0.06) }
+    }
+    y
+}
+
+/// Whether two lines cross, seen from above.
+priv fn cross(ax: f32, az: f32, bx: f32, bz: f32, r: Rail) -> bool {
+    side(ax, az, bx, bz, r.x0, r.z0) * side(ax, az, bx, bz, r.x1, r.z1) < 0.0 && side(r.x0, r.z0, r.x1, r.z1, ax, az) * side(r.x0, r.z0, r.x1, r.z1, bx, bz) < 0.0
+}
+/// Which side of the line from `a` to `b` a spot is on.
+priv fn side(ax: f32, az: f32, bx: f32, bz: f32, x: f32, z: f32) -> f32 { (bx - ax) * (z - az) - (bz - az) * (x - ax) }
+
+/// Where a plank would lie if this racer put it down now: over the gap ahead, or up the wall ahead.
+/// It squares itself up when they are nearly straight, because a crooked plank is hard to run along.
+pub fn World.span(w: World, r: Racer) -> Option<Laid> {
+    let quarter = std.f32.TAU / 4.0
+    let square = std.f32.round(r.face / quarter) * quarter
+    if std.f32.abs(r.face - square) < 0.4 { let p = w.reach(r, square); if p.is_some() { return p } }
+    w.reach(r, r.face)
+}
+
+/// Both ends need still ground, so a plank cannot rest on a raft.
+priv fn World.reach(w: World, r: Racer, way: f32) -> Option<Laid> {
+    if !r.on { return .None }
+    let (fx, fz) = std.f32.sin_cos(way)
+    let here = r.y
+    let edge: f32 = -1.0
+    for i in 1..=PLANK_SEES {
+        let s = i.to_f32() * 0.25
+        let h = w.level.ground(r.x + fx * s, r.z + fz * s).y
+        if h < here - 1.0 || h > here + STEP { edge = s; break }
+        here = h
+    }
+    if edge < 0.0 { return .None }
+    for i in 0..=36 {
+        let s = edge + i.to_f32() * 0.25
+        if s - edge > PLANK_REACH { break }
+        let h = w.level.ground(r.x + fx * (s + 0.1), r.z + fz * (s + 0.1)).y
+        if h > here + PLANK_CLIMB { break }
+        if h < here - 2.6 || std.f32.abs(w.level.ground(r.x + fx * (s + 0.7), r.z + fz * (s + 0.7)).y - h) > STEP { continue }
+        // A plank up a wall starts further back, or it would be too steep to run up, and pokes over the top, or the corner would stop them.
+        let wall = h > here + STEP
+        let end = s + (if wall { 0.3 } else { 0.8 })
+        let start = std.f32.min(edge - 0.8, end - (h - here) * 1.5)
+        let (x0, z0) = (r.x + fx * start, r.z + fz * start)
+        let (x1, z1) = (r.x + fx * end, r.z + fz * end)
+        let y0 = w.level.ground(x0, z0).y
+        if std.f32.abs(y0 - here) > STEP { break }
+        for f in w.level.rails { if std.f32.abs(f.y - here) < 1.0 && cross(x0, z0, x1, z1, f) { return .None } }
+        return .Some(Laid { who: 0, slot: 0, x0, y0, z0, x1, y1: h + (if wall { 0.25 } else { 0.0 }), z1, left: PLANK_STAYS })
+    }
+    .None
+}
+
+/// Whether a rope from a racer's hands to a spot misses all the ground between.
+priv fn World.clear(w: World, r: Racer, x: f32, y: f32, z: f32) -> bool {
+    let from = r.y + 1.2
+    let count = (std.f32.hypot(x - r.x, z - r.z) * 2.0).to_u32()
+    for i in 1..count {
+        let t = i.to_f32() / count.to_f32()
+        if w.level.ground(r.x + (x - r.x) * t, r.z + (z - r.z) * t).y > from + (y - from) * t { return false }
+    }
+    true
+}
+
+/// What a racer's grapple would catch now. Hooks come first, then whoever is straight ahead.
+pub fn World.aim(w: World, i: u64) -> Option<Aim> {
+    let r = w.racers[i]
+    let (fx, fz) = std.f32.sin_cos(r.face)
+    let best: f32 = std.f32.INFINITY
+    let found: Option<Aim> = .None
+    for k in 0..w.level.hooks.len() {
+        let h = w.level.hooks[k]
+        let flat = std.f32.hypot(h.x - r.x, h.z - r.z)
+        let far = std.f32.hypot(flat, h.y - r.y)
+        if far > 3.0 && far < ROPE && far < best && h.y > r.y + 1.0 && (h.x - r.x) * fx + (h.z - r.z) * fz > flat * 0.55 && w.clear(r, h.x, h.y, h.z) {
+            best = far
+            found = .Some(Aim { hook: true, id: k.to_u32(), x: h.x, y: h.y, z: h.z })
+        }
+    }
+    if found.is_some() { return found }
+    for j in 0..w.racers.len() {
+        let o = w.racers[j]
+        let far = std.f32.hypot(o.x - r.x, o.z - r.z)
+        if j != i && o.out <= 0.0 && o.safe <= 0.0 && o.finish == 0 && far > 1.5 && far < YANK_REACH && far < best && std.f32.abs(o.y - r.y) < 2.5 && (o.x - r.x) * fx + (o.z - r.z) * fz > far * 0.93 && w.clear(r, o.x, o.y + 1.0, o.z) {
+            best = far
+            found = .Some(Aim { hook: false, id: j.to_u32(), x: o.x, y: o.y, z: o.z })
+        }
+    }
+    found
+}
+
+/// Uses whatever is in a slot.
+pub fn World.use_slot(mut w: World, i: u64, n: u64, r: Racer) -> Racer {
+    let me = r
+    let s = r.pack[n]
+    if r.stun > 0.0 || r.line > 0.0 || r.cast > 0.0 { return me }
+    match s.gear {
+        Gear.None => {}
+        Gear.Plank => {
+            if s.down {
+                me.pack[n].down = false
+                w.planks.retain({ p => p.who.to_u64() != i || p.slot.to_u64() != n })
+                w.say(PULLED, i, r, 1.0)
+            } else if w.span(r) is .Some(p) {
+                me.pack[n].down = true
+                w.planks.push(Laid { who: i.to_u32(), slot: n.to_u32(), ..p })
+                w.say(LAID, i, r, 1.0)
+            } else { w.say(NOPE, i, r, 1.0) }
+        }
+        Gear.Grapple => {
+            if r.tired > 0.0 { w.say(NOPE, i, r, 1.0); return me }
+            if w.aim(i) is .Some(a) {
+                if a.hook {
+                    me.line = 1.6
+                    me.hook = a.id
+                    me.on = false
+                    w.say(HOOKED, i, r, 1.0)
+                } else {
+                    let far = std.f32.hypot(a.x - r.x, a.z - r.z)
+                    let _ = w.knock(a.id.to_u64(), (r.x - a.x) / far * 12.0, (r.z - a.z) / far * 12.0, 5.5, 0.5)
+                    me.cast = 0.45
+                    me.prey = a.id
+                    me.tired = YANK_REST
+                    w.say(YANKED, i, r, a.id.to_f32())
+                }
+            } else { w.say(NOPE, i, r, 1.0) }
+        }
+    }
+    me
+}
+
+/// Pulls a racer along their rope, and lets go at the hook.
+pub fn World.reel(w: World, r: Racer, let_go: bool) -> Racer {
+    let me = r
+    let h = w.level.hooks[r.hook.to_u64()]
+    let dx = h.x - r.x
+    let dy = h.y - HANG - r.y
+    let dz = h.z - r.z
+    let far = std.f32.hypot(std.f32.hypot(dx, dz), dy)
+    me.line -= DT
+    if far < 0.9 || let_go || me.line <= 0.0 {
+        let flat = std.f32.hypot(r.vx, r.vz)
+        let (fx, fz) = std.f32.sin_cos(r.face)
+        me.line = 0.0
+        me.tired = 0.25
+        me.vx = (if flat > 2.0 { r.vx / flat } else { fx }) * 7.0
+        me.vz = (if flat > 2.0 { r.vz / flat } else { fz }) * 7.0
+        me.vy = 6.5
+    } else {
+        me.vx = dx / far * ROPE_SPEED
+        me.vy = dy / far * ROPE_SPEED
+        me.vz = dz / far * ROPE_SPEED
+    }
+    me
+}
+
+/// Knocks loose the last thing a racer picked up. A plank that is down stays down.
+pub fn World.spill(mut w: World, j: u64, fx: f32, fz: f32) {
+    let r = w.racers[j]
+    let n: u64 = 2
+    for k in 0..2 { if r.pack[k].gear != Gear.None && !r.pack[k].down && (n == 2 || r.pack[k].since > r.pack[n].since) { n = k } }
+    if n == 2 { return }
+    let s = r.pack[n]
+    let wide = (w.roll() - 0.5) * 5.0
+    w.racers[j].pack[n] = Slot {}
+    w.racers[j].lost += 1
+    w.loose.push(Loose { gear: s.gear, owner: s.owner, from: j.to_u32(), x: r.x, y: r.y + 1.0, z: r.z, vx: fx * 2.5 - fz * wide, vy: 5.0, vz: fz * 2.5 + fx * wide })
+    w.say(DROPPED, j, r, s.owner.to_f32())
+}
+
+/// Moves loose gear, hands it to whoever reaches it, and takes up planks that have been left.
+pub fn World.move_gear(mut w: World) {
+    for k in 0..w.planks.len() {
+        let p = w.planks[k]
+        let r = w.racers[p.who.to_u64()]
+        p.left -= DT
+        if r.out > 0.0 || std.f32.hypot(r.x - (p.x0 + p.x1) * 0.5, r.z - (p.z0 + p.z1) * 0.5) > PLANK_LEASH { p.left = 0.0 }
+        w.planks[k] = p
+        if p.left <= 0.0 {
+            w.racers[p.who.to_u64()].pack[p.slot.to_u64()].down = false
+            w.say(PULLED, p.who.to_u64(), r, 1.0)
+        }
+    }
+    w.planks.retain({ p => p.left > 0.0 })
+    for k in 0..w.loose.len() {
+        let g = w.loose[k]
+        g.age += DT
+        let taker = w.racers.len()
+        if !g.gone {
+            g.vy -= GRAVITY * DT
+            g.x += g.vx * DT
+            g.y += g.vy * DT
+            g.z += g.vz * DT
+            let f = w.floor(g.x, g.z)
+            if g.vy <= 0.0 && g.y <= f.y && f.y - g.y < 0.75 {
+                g.y = f.y
+                g.vy = 0.0
+                let v = if f.raft == NO_RAFT { 0.0 } else { w.raft_v[f.raft.to_u64()] }
+                let along = f.raft != NO_RAFT && w.level.rafts[f.raft.to_u64()].turned
+                g.vx = if along { 0.0 } else { v }
+                g.vz = if along { v } else { 0.0 }
+            }
+            g.gone = g.y < w.level.sea || g.age > LOST_AFTER
+            let near: f32 = 1.2
+            for i in 0..w.racers.len() {
+                let r = w.racers[i]
+                let d = std.f32.hypot(r.x - g.x, r.z - g.z)
+                if d < near && std.f32.abs(r.y - g.y) < 1.3 && r.stun <= 0.0 && r.out <= 0.0 && r.finish == 0 && r.holds(Gear.None) < 2 && g.age > (if i == g.from.to_u64() { 1.5 } else { 0.3 }) { near = d; taker = i }
+            }
+        } else if w.racers[g.owner.to_u64()].holds(Gear.None) < 2 && w.racers[g.owner.to_u64()].out <= 0.0 { taker = g.owner.to_u64() }
+        if taker < w.racers.len() {
+            let n = w.racers[taker].holds(Gear.None)
+            w.racers[taker].pack[n] = Slot { gear: g.gear, owner: g.owner, since: w.tick }
+            if taker != g.owner.to_u64() && taker != g.from.to_u64() { w.racers[taker].steals += 1 }
+            w.say(if g.gone { HOME } else { TOOK }, taker, w.racers[taker], g.owner.to_f32())
+            g.gear = Gear.None
+        }
+        w.loose[k] = g
+    }
+    w.loose.retain({ g => g.gear != Gear.None })
+}
