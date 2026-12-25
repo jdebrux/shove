@@ -122,6 +122,18 @@ export default {
     const half = pier(); half.route[0].x = 400; await page.evaluate(v => { location.hash = 'level=' + v }, packed(half)); await page.waitForSelector('#d-guest'); assert.ok(!await page.isVisible('#d-play'), 'nobody can play an unfinished course'); await page.click('#d-change'); await page.click('[data-tab=course]'); assert.match(await page.textContent('#d-wrong'), /The start is over the water/)
     assert.deepEqual(wrong.filter(w => !/ERR_|Failed to load/.test(w)), [])
   },
+  /** Building, testing and coming back with a gamepad alone. */
+  async 'make-pad'() {
+    const { page, wrong } = await make(); await page.evaluate(() => { globalThis.pad = { axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) }; navigator.getGamepads = () => [globalThis.pad] })
+    const frames = n => page.evaluate(n => new Promise(done => { const f = () => n-- ? requestAnimationFrame(f) : done(); f() }), n), push = async (n, many = 1) => { while (many--) { await page.evaluate(n => { pad.buttons[n].pressed = true }, n); await frames(3); await page.evaluate(n => { pad.buttons[n].pressed = false }, n); await frames(3) } }
+    const now = () => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent), A = 0, B = 1, X = 2, Y = 3, DOWN = 13, RIGHT = 15, was = count(await level(page), 'posts')
+    // Y goes to the panel. The pillar is three buttons below Extras.
+    await push(Y); assert.equal(await now(), 'Ready-made'); await push(DOWN); await push(RIGHT); assert.equal(await now(), 'Extras'); await push(A); await push(DOWN, 3); assert.match(await now(), /^Pillar/); await push(A)
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'view'); await push(RIGHT, 2); await push(A); let l = await level(page); assert.equal(count(l, 'posts'), was + 1); const p = l.posts.at(-1)
+    await push(RIGHT, 2); l = await level(page); assert.equal(l.posts.at(-1).x, p.x + 2, 'the pillar moved'); await push(8, 2); l = await level(page); assert.deepEqual(l.posts.at(-1), p, 'Select undoes'); await push(8); assert.equal(count(await level(page), 'posts'), was)
+    // Start tries it out, and Start comes back.
+    await push(9); await page.waitForFunction(() => shove.playing && shove.race.clock > 0); await push(9); await page.waitForSelector('#desk:not([hidden])'); await push(B); assert.deepEqual(wrong, [])
+  },
   /** Every button can be seen, read and pressed, whatever the screen, in every state of the editor. */
   async 'make-layout'() {
     await Promise.all([[360, 640], [390, 844], [667, 375], [844, 390], [820, 1180]].map(async ([width, height]) => {

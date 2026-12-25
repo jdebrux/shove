@@ -79,7 +79,7 @@ export default {
   start() { state === 'test' || state === 'visit' ? run() : edit() },
   /** Stops a try-out, and goes back to where it was started from. The menu has to finish opening first. */
   leave() { const was = state; label(); if (was === 'test') queueMicrotask(() => edit()); if (was === 'visit') { state = 'off'; queueMicrotask(offer) } },
-  frame: dt => state === 'edit' && desk.frame(dt),
+  frame(dt) { if (state === 'test' && desk.pad.back()) { game.menu(); return false } return state === 'edit' && desk.frame(dt) },
   banner: () => state === 'test' && !test.rivals ? { pos: 'Test' } : {},
   finish(me) { game.end(state === 'test' ? 'It works!' : 'You made it!', `${me.finish.toFixed(1)} seconds, ${plural(me.falls, 'fall', 'falls')}`) },
   link(name, value) {

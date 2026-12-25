@@ -4,6 +4,7 @@ import { SCHEMES } from '../looks.js'
 import { draw, el, fill, sheet } from './bits.js'
 import { floorAt } from './ground.js'
 import { Hands } from './hands.js'
+import { Pad } from './pad.js'
 import { trimmed } from './names.js'
 import { Made, added, centre, lifted, moved, named, part, planOf, removed, routed, row, split, stepsOf, swap, turned } from './made.js'
 import { PARTS, TABS } from './parts.js'
@@ -34,7 +35,7 @@ export class Desk {
   /** `on` has `leave()`, `test(level, spot)` and `share(level)`. */
   constructor(game, on) {
     Object.assign(this, { game, on, id: null, made: null, tool: null, ghost: null, preview: null, step: 1, tab: 'sets', marks: [], tale: null, more: false, cursor: { x: 0, z: 0 }, keyed: false })
-    this.stage = new Stage(game); this.build(); this.hands = new Hands(this, $('view'))
+    this.stage = new Stage(game); this.build(); this.pad = new Pad(this, new Hands(this, $('view')))
   }
   get level() { return this.made.level } get picked() { return this.made.picked } get look() { return { place: this.level.place, scheme: this.level.colours } }
 
@@ -246,7 +247,7 @@ export class Desk {
     if (!ids.length && this.keyed) { const { x, z } = this.cursor, y = floorAt(level, x, z)?.y ?? stage.level; list.push({ box: { x0: x - 0.5, x1: x + 0.5, z0: z - 0.5, z1: z + 0.5, y0: y, y1: y + 0.1 }, ink: '#5b27e0' }) }
     stage.outline(list)
   }
-  frame(dt) { this.stage.frame(dt); this.stick(); return true }
+  frame(dt) { this.pad.frame(dt); if (this.on_now) { this.stage.frame(dt); this.stick() } return true }
   /** Says what is under the cursor. */
   read() { const { x, z } = this.cursor, at = this.stage, id = this.under(x, z); this.outline(); const s = at.onScreen(x, at.level, z), { pad } = at; if (s.behind || s.x < pad.left + 30 || s.x > innerWidth - pad.right - 30 || s.y < pad.top + 30 || s.y > innerHeight - pad.bottom - 30) at.look({ x, z }); this.tell(`${id ? title(this.level, id) : under(this.level, x, z)}, ${where(this.level, x, z)}`) }
   /** The part at a spot, things before floors. */
