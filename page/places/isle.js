@@ -97,7 +97,7 @@ const place = (id, name, scheme) => {
         put(p, facets(cyl(r * 0.92, r * 1.15, h + 8, 11)), M(rows[1][2]), x, y + (h - 8) / 2, z); put(p, turn([[r, 0], [r * 0.96, 0.5], [r * 0.6, 1.1], [0, 1.5]], 18), M(rows[1][1]), x, y + h - 0.2, z)
         for (let i = 0; i < trees; i++) { const a = i * 2.4 + x, d = r * 0.6 * Math.sqrt((i + 0.4) / trees), g = group(p, x + Math.cos(a) * d, y + h + 0.6, z + Math.sin(a) * d); g.scale.setScalar(1 + rnd() * 0.6); put(g, cyl(0.14, 0.2, 4.4, 8), M('post'), 0, 2.2, 0); for (let j = 0; j < 7; j++) leaf(k, g, 4.3, 2.6, 0.4, j * 0.9, 1.5, j % 2 ? 'pine' : 'grass') }
       }
-      for (const [x, z, r, h, trees] of [[-46, 30, 6, 3, 3], [50, 44, 8, 4, 4], [-58, -30, 9, 6, 5], [62, -20, 7, 3, 3], [-40, -86, 8, 5, 4], [44, -92, 10, 7, 5]]) { const p = site.spot(x, z, r * 1.6 + 6); islet(root, p.x, site.floor, p.z, r, h, trees) }
+      for (const [x, z, r, h, trees] of [[-46, 30, 6, 3, 3], [50, 44, 8, 4, 4], [-58, -30, 9, 6, 5], [62, -20, 7, 3, 3], [-40, -86, 8, 5, 4], [44, -92, 10, 7, 5]]) { const p = site.spot(x, z, r * 1.6 + 16); islet(root, p.x, site.floor, p.z, r, h, trees) }
       for (const [x, z, r, h] of [[-150, -190, 40, 14], [-60, -236, 54, 22], [130, -200, 46, 16], [215, -60, 40, 12], [-214, 40, 44, 15], [90, 240, 50, 16]]) { put(far, facets(new T.ConeGeometry(r, h, 9)), M(rows[1][1]), x, h / 2 - 7, z); put(far, facets(new T.ConeGeometry(r * 0.6, h * 1.7, 8)), M(id === 'sand' ? 'grass' : rows[2][1]), x + r * 0.1, h * 0.85 - 7, z) }
       if (id === 'volcano') {
         // The big one smokes.

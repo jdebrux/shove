@@ -23,8 +23,10 @@ function offer() { const next = stash.offers(seed()); ({ reach, until } = next);
 const made = o => o.made ??= makeIsland(o.seed, o.hard)
 /** Shows an island behind the menu, with a guide trying it out. */
 function preview(i) {
-  chosen = i; const o = offers[i]; island = made(o); game.enter(island, `isle-${o.seed}-${o.hard}`); keep(); game.menu(); draw()
+  chosen = i; const o = offers[i]; island = made(o); show(o); game.menu(); draw()
 }
+/** The address names the island, so a reload or a friend gets the same one. */
+function show(o) { game.enter(island, `isle-${o.seed}-${o.hard}`); keep(); history.replaceState(null, '', `#trip=${o.seed}.${o.hard}`) }
 /** The page remembers the last course raced on, and an island is not one. */
 function keep() { if (home) try { localStorage.pierPick = JSON.stringify({ ...game.pick, course: home.course, place: home.place, scheme: home.scheme }) } catch {} }
 
@@ -82,7 +84,7 @@ export default {
     const own = stash.now.loot.find(l => l.id === bring.piece), trip = island.trip(bring.gear, { own }); clear(); game.show(trip); hud.hidden = false; document.body.classList.add('trip'); drawHud()
     teach('land', 'Grab what you can carry, and be back at the boat before the tide.', 6)
   },
-  leave() { const next = ended; clear(); if (next) { offer(); const o = offers[chosen]; island = made(o); game.enter(island, `isle-${o.seed}-${o.hard}`); keep() } draw() },
+  leave() { const next = ended; clear(); if (next) { offer(); const o = offers[chosen]; island = made(o); show(o) } draw() },
   tick() { const { race: trip } = game; if (trip.over && !ended) finish(trip); else if (!trip.over) { trip.lastHaul = trip.haul; trip.lastCoins = trip.coins } },
   draw() { if (!ended) drawHud() },
   hear({ cue, who, force }) {
