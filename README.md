@@ -1,6 +1,24 @@
 # Shove!
 
-An obstacle race for the browser. Run, jump and shove your way past rivals.
+An obstacle race for the browser. Run, jump and shove your way past rivals, and steal their gear.
+
+## Playing
+
+| | Keyboard | Gamepad |
+|---|---|---|
+| Move | W A S D or arrows | Left stick |
+| Look | Drag | Right stick |
+| Jump | Space | A |
+| Shove | E, Shift or click | B or X |
+| Use what you carry | Q and F | LB and RB |
+| Back to the last save point | R | Y |
+
+On a touch screen, drag on the left to move and on the right to look. The rest are buttons.
+
+Everyone brings one piece of gear and has room for one more. A shove knocks the newest piece loose, and whoever reaches it keeps it. Gear that sinks or lies too long goes back to whoever brought it.
+
+- **Plank**: bridges a gap up to 9 m wide, or leans on a wall up to 3 m high. Anyone can run along it. Press again to take it up, whoever is on it.
+- **Grapple**: swings up to a hook within 15 m, or hauls back a rival just ahead.
 
 The rules are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. The page draws them with three.js.
 
@@ -53,6 +71,8 @@ A level has a `name`, a `sea` height, `blocks`, a `route`, and `finish`, the num
 | `posts` | Round things to run around. `look` is `Keep` or `Treat` |
 | `rafts` | Moving platforms |
 | `spinners`, `rollers` | Hazards that knock racers over |
+| `hooks` | Places a grapple can catch |
+| `detours` | Ways round that need gear. Only rivals read them: `gear`, the route point they leave `from`, and the `points` to follow |
 | `props` | Scenery that nobody can touch: `Arch`, `Tower` or `Wheel` |
 | `route` | The way round. Points with `save` are where racers return after a fall, and `wide` says how far rivals spread out |
 
@@ -68,6 +88,8 @@ Copy a file in `page/places/`, then list it in `page/world.js`. A place says how
 
 - The same level, seed and wishes MUST always give the same race. The rules MUST NOT read a clock, the network, or any randomness but the seed.
 - People, rivals and the network all act through the same `Wish`, so none can do what the others cannot.
+- Gear opens routes and causes trouble. It MUST NOT make anyone run faster or jump higher.
+- Every piece of gear belongs to whoever brought it. It MUST NOT be copied or lost, whoever carries it.
 - Levels are untrusted. `Level.load` MUST check every number before a race uses it.
 - The page draws the level that `race_level` hands back, never the file itself, so it cannot show something the rules refused.
 - Everything drawn on or beside the track MUST match what the rules make solid. `node test/play.mjs match` checks this on every course in every place.
