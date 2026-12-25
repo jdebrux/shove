@@ -1,9 +1,9 @@
 // The rules live in Blood, compiled to WebAssembly. This file only passes numbers in and out.
 export const TICK = 1 / 60
-export const CUE = { JUMPED: 1, LANDED: 2, SPLASHED: 3, KNOCKED: 4, SWUNG: 5, SAVED: 6, FINISHED: 7, LAID: 8, PULLED: 9, HOOKED: 10, YANKED: 11, DROPPED: 12, TOOK: 13, HOME: 14, NOPE: 15 }
+export const CUE = { JUMPED: 1, LANDED: 2, SPLASHED: 3, KNOCKED: 4, SWUNG: 5, SAVED: 6, FINISHED: 7, LAID: 8, PULLED: 9, HOOKED: 10, YANKED: 11, DROPPED: 12, TOOK: 13, HOME: 14, NOPE: 15, OPENED: 16, SHUT: 17, BOLTED: 18, FREED: 19 }
 
 // These MUST match `race_read` in web/web.blood.
-const HEAD = 10, RACER = 26, EVENT = 6, ROOM = 4096
+const HEAD = 11, RACER = 26, EVENT = 6, ROOM = 4096
 const FIELDS = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'face', 'on', 'stun', 'safe', 'out', 'swing', 'along', 'finish', 'falls', 'shoves', 'steals', 'tired', 'left', 'leftOwner', 'right', 'rightOwner', 'rope', 'ropeX', 'ropeY', 'ropeZ']
 
 const fetchBytes = async url => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()) }
@@ -25,7 +25,7 @@ export async function loadRules(wasmUrl) {
 
 class Race {
   constructor(rules, level, size, out, { seed, people, total }) {
-    Object.assign(this, { rules, out, racers: [], rafts: [], spinners: [], rollers: [], loose: [], planks: [], events: [] })
+    Object.assign(this, { rules, out, racers: [], rafts: [], spinners: [], rollers: [], loose: [], planks: [], gates: [], events: [] })
     this.handle = rules.race_open(level, size, seed, people, total)
     if (!this.handle) throw new Error('This level could not be loaded.')
     this.read()
@@ -51,7 +51,7 @@ class Race {
     const n = this.rules.race_read(this.handle, this.out, ROOM)
     // Memory can move when it grows, so the view MUST be made afresh.
     const v = new Float32Array(this.rules.memory.buffer, this.out, n)
-    const [tick, clock, countdown, racers, rafts, spinners, rollers, loose, planks, events] = v
+    const [tick, clock, countdown, racers, rafts, spinners, rollers, loose, planks, gates, events] = v
     this.tick = tick; this.clock = clock * TICK; this.countdown = countdown * TICK
     let at = HEAD
     for (let i = 0; i < racers; i++, at += RACER) {
@@ -67,6 +67,8 @@ class Race {
     take(this.rafts, rafts); take(this.spinners, spinners); take(this.rollers, rollers)
     this.loose = Array.from({ length: loose }, () => { const [kind, owner, x, y, z] = v.subarray(at, at += 5); return { kind, owner, x, y, z } })
     this.planks = Array.from({ length: planks }, () => { const [who, left, x0, y0, z0, x1, y1, z1] = v.subarray(at, at += 8); return { who, left, x0, y0, z0, x1, y1, z1 } })
+    // Who works each pad is a racer's number, or -1.
+    for (let i = 0; i < gates; i++, at += 4) this.gates[i] = { was: this.gates[i]?.now ?? v[at], now: v[at], opener: v[at + 1], holder: v[at + 2], left: v[at + 3] }
     this.events = Array.from({ length: events }, () => { const [cue, who, x, y, z, force] = v.subarray(at, at += EVENT); return { cue, who, x, y, z, force } })
   }
 }

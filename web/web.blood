@@ -55,12 +55,12 @@ pub fn race_level(handle: u64, mut out: [u8]) -> u32 {
     text.len().to_u32()
 }
 
-/// The height of the ground, for keeping the camera out of it.
+/// The height of the ground, for keeping the camera out of it. Gates are left out, because the camera can see through them.
 @export("race_floor")
 pub fn race_floor(handle: u64, x: f32, z: f32) -> f32 {
     let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return 0.0 }
     defer { std.hot.box_put<rules.World>(handle, move w) }
-    w.floor(x, z).y
+    if w.gate_top(x, z) > w.level.ground(x, z).y { std.f32.max(w.level.ground(x, z).y, w.level.tops(x, z)) } else { w.floor(x, z).y }
 }
 
 @export("race_print")
@@ -72,6 +72,8 @@ pub fn race_print(handle: u64) -> u32 {
 
 priv fn put(mut out: [f32], mut at: u64, v: f32) { if at < out.len() { out[at] = v }; at += 1 }
 priv fn flag(b: bool) -> f32 { if b { 1.0 } else { 0.0 } }
+/// A racer's number, or -1 for nobody.
+priv fn seat(who: u32) -> f32 { if who == rules.NOBODY { -1.0 } else { who.to_f32() } }
 priv fn kind(g: rules.Gear) -> f32 { match g { rules.Gear.None => 0.0, rules.Gear.Plank => 1.0, rules.Gear.Grapple => 2.0 } }
 
 /// Writes what each of a racer's two slots would do now, as 7 numbers each: a kind, then two spots.
@@ -95,13 +97,13 @@ pub fn race_hint(handle: u64, who: u32, mut out: [f32]) {
     }
 }
 
-/// Writes the race as numbers: a header, racers, rafts, spinners, rollers, loose gear, planks, then this tick's events.
+/// Writes the race as numbers: a header, racers, rafts, spinners, rollers, loose gear, planks, gates, then this tick's events.
 @export("race_read")
 pub fn race_read(handle: u64, mut out: [f32]) -> u32 {
     let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return 0 }
     defer { std.hot.box_put<rules.World>(handle, move w) }
     let at: u64 = 0
-    for v in [w.tick, w.clock, w.countdown, w.racers.len().to_u32(), w.raft_d.len().to_u32(), w.spin.len().to_u32(), w.roll_d.len().to_u32(), w.loose.len().to_u32(), w.planks.len().to_u32(), w.events.len().to_u32()] { put(mut out, mut at, v.to_f32()) }
+    for v in [w.tick, w.clock, w.countdown, w.racers.len().to_u32(), w.raft_d.len().to_u32(), w.spin.len().to_u32(), w.roll_d.len().to_u32(), w.loose.len().to_u32(), w.planks.len().to_u32(), w.doors.len().to_u32(), w.events.len().to_u32()] { put(mut out, mut at, v.to_f32()) }
     for r in w.racers {
         for v in [r.x, r.y, r.z, r.vx, r.vy, r.vz, r.face, flag(r.on), r.stun, r.safe, r.out, r.swing, r.along, r.finish.to_f32() * rules.DT, r.falls.to_f32(), r.shoves.to_f32(), r.steals.to_f32(), r.tired] { put(mut out, mut at, v) }
         for s in r.pack { put(mut out, mut at, kind(s.gear) + (if s.down { 10.0 } else { 0.0 })); put(mut out, mut at, s.owner.to_f32()) }
@@ -113,6 +115,11 @@ pub fn race_read(handle: u64, mut out: [f32]) -> u32 {
     for v in w.roll_d { put(mut out, mut at, v) }
     for g in w.loose { for v in [if g.gone { 0.0 } else { kind(g.gear) }, g.owner.to_f32(), g.x, g.y, g.z] { put(mut out, mut at, v) } }
     for p in w.planks { for v in [p.who.to_f32(), p.left, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1] { put(mut out, mut at, v) } }
+    for k in 0..w.doors.len() {
+        let d = w.doors[k]
+        let left = if d.holder == rules.NOBODY { 0.0 } else { w.grip(k, d.holder.to_u64()) }
+        for v in [d.up, seat(d.opener), seat(d.holder), left] { put(mut out, mut at, v) }
+    }
     for e in w.events { for v in [e.cue.to_f32(), e.who.to_f32(), e.x, e.y, e.z, e.force] { put(mut out, mut at, v) } }
     at.to_u32()
 }

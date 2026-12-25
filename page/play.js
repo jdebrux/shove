@@ -71,7 +71,8 @@ function hear({ cue, who, x, y, z, force }) {
   if (cue === CUE.SWUNG && mine) sound.play('swing')
   if (cue === CUE.SAVED && mine) sound.play('save')
   if (cue === CUE.FINISHED && mine && playing) finish(me)
-  if (cue >= CUE.LAID && playing) hearGear(cue, who, force, near)
+  if (cue >= CUE.OPENED) hearGate(cue, who, x, z, near)
+  else if (cue >= CUE.LAID && playing) hearGear(cue, who, force, near)
 }
 
 // Gear, in words. `brought` is the kind each racer came with, which is enough to name any piece.
@@ -92,6 +93,19 @@ function hearGear(cue, who, other, near) {
   if (cue === CUE.NOPE && mine) sound.play('nope')
 }
 
+/** Gates, in words. `told` stops the same advice coming twice in a race. */
+let told = false
+function hearGate(cue, who, x, z, near) {
+  if (near) sound.play({ [CUE.OPENED]: 'open', [CUE.SHUT]: 'shut', [CUE.BOLTED]: 'bolt', [CUE.FREED]: 'pull' }[cue])
+  const me = race.racers[ME]; if (!playing || me.finish || cue !== CUE.BOLTED) return
+  if (who === ME) tell('You are holding the gate shut!', 'good')
+  else if (Math.hypot(x - me.x, z - me.z) < 26 && view.gates.some(g => g.past({ x, z }) > 0 && g.past(me) < 0)) tell(`${The(who)} is holding the gate shut! Go round it, over it, or haul them off.`, 'bad', 4)
+}
+function adviseGate(me) {
+  if (told || newsFor > 0 || me.finish) return
+  if (view.gates.some((g, i) => { const past = g.past(me); return race.gates[i].now > 0.9 && past < -1 && past > -9 && Math.hypot(me.x - course.level.gates[i].opens.x, me.z - course.level.gates[i].opens.z) < 14 })) { told = true; tell('Stand on the pad to open the gate.', '', 3) }
+}
+
 /** Shows what each slot holds and what it would do right now. */
 function showGear(me, hint) {
   const DOES = ['', 'Lay it', 'Swing up', 'Haul them back']
@@ -108,7 +122,7 @@ function begin(people) {
   race?.close()
   race = course.start({ seed: seed(), people, total: RACERS })
   if (people) race.equip(ME, pick.gear)
-  const me = race.racers[ME]; chase.cut(me.face, me.y); bank = 0; brought = race.racers.map(r => r.gear[0]); tell('')
+  const me = race.racers[ME]; chase.cut(me.face, me.y); bank = 0; brought = race.racers.map(r => r.gear[0]); told = false; tell('')
 }
 /** Back to the title, with rivals racing each other behind it. */
 function demo() {
@@ -153,6 +167,7 @@ function draw(t) {
   view.spinners.forEach((g, i) => g.rotation.set(0, turning(race.spinners[i], t), Math.PI / 2))
   view.rollers.forEach((g, i) => { g.position.x = between(race.rollers[i], t); g.rotation.z = -g.position.x / rollers[i].radius })
   view.rafts.forEach((g, i) => { const d = between(race.rafts[i], t), r = rafts[i]; g.position.x = r.x + (r.turned ? 0 : d); g.position.z = r.z + (r.turned ? d : 0) })
+  view.gates.forEach((g, i) => g.draw(race.gates[i], race, poses, playing && !race.racers[ME].finish ? ME : null, chase.lens, time, t))
   poses.forEach((p, i) => {
     const g = cast.racers[i]; p.apply(g, !chase.set.swing)
     // A rival right in front of the camera would hide everything else.
@@ -166,7 +181,8 @@ function draw(t) {
 }
 
 function banner(me) {
-  const text = race.countdown > 0 ? String(Math.ceil(race.countdown)) : race.clock < 0.7 ? 'Go!' : me.out > 0 ? 'Splash!' : ''
+  const holding = race.gates.find(g => g.holder === ME)
+  const text = race.countdown > 0 ? String(Math.ceil(race.countdown)) : race.clock < 0.7 ? 'Go!' : me.out > 0 ? 'Splash!' : holding ? String(Math.ceil(holding.left)) : ''
   const at = place(order().indexOf(me) + 1), clock = (me.finish || race.clock).toFixed(1)
   for (const [id, s] of [['big', text], ['pos', at], ['clock', clock]]) if ($(id).textContent !== s) $(id).textContent = s
 }
@@ -183,7 +199,7 @@ function frame(now) {
     race.racers.forEach((r, i) => poses[i].advance(r, t, dt, time))
     if (newsFor > 0 && (newsFor -= dt) <= 0) tell('')
     movePuffs(dt); chase.follow(me, poses[ME], race, dt, controls.drag)
-    if (playing) banner(me)
+    if (playing) { banner(me); adviseGate(me) }
   }
   draw(bank / TICK)
 }
