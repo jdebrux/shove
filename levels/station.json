@@ -1,5 +1,5 @@
 {
-  "name": "Space Station", "place": "station", "colours": "orbit", "sea": -7, "finish": 83,
+  "name": "Space Station", "about": "Long. Mind the gaps.", "place": "station", "colours": "orbit", "sea": -7, "finish": 83,
   "blocks": [
     { "x0": -9, "x1": 9, "z0": -56, "z1": 14, "y": 0 },
     { "x0": -8, "x1": 8, "z0": -98, "z1": -59.6, "y": 0 },

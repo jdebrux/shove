@@ -1,5 +1,5 @@
 {
-  "name": "Toy Factory", "place": "toys", "colours": "playroom", "sea": -6, "finish": 85,
+  "name": "Toy Factory", "about": "Long. Ball pits and big blocks.", "place": "toys", "colours": "playroom", "sea": -6, "finish": 85,
   "blocks": [
     { "x0": -8, "x1": 8, "z0": -70, "z1": 12, "y": 0 },
     { "x0": -8, "x1": 8, "z0": -104, "z1": -73.8, "y": 0 },

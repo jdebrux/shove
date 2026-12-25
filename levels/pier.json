@@ -1,5 +1,5 @@
 {
-  "name": "Pier Pressure", "place": "pier", "colours": "day", "sea": -5.4, "finish": 13,
+  "name": "Pier Pressure", "about": "Short. Rafts, and a bar that spins.", "place": "pier", "colours": "day", "sea": -5.4, "finish": 13,
   "blocks": [
     { "x0": -9, "x1": 9, "z0": -14, "z1": 26, "y": 0 },
     { "x0": -8, "x1": 9, "z0": -64, "z1": -21, "y": 0.8 },

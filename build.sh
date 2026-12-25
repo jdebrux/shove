@@ -14,7 +14,8 @@ wait $wasm
 wait $online
 rm -rf build/site && mkdir -p build/site
 cp -R page/* levels/*.json build/race.wasm build/site/
-# Every file in levels/ becomes a course on the menu.
+# Every file in levels/ becomes a course on the menu, shortest first, with its picture if page/art has one.
 node -e '
-const fs = require("fs"), list = fs.readdirSync("levels").filter(f => f.endsWith(".json")).sort()
-fs.writeFileSync("build/site/levels.json", JSON.stringify(list.map(f => ({ id: f.slice(0, -5), name: JSON.parse(fs.readFileSync("levels/" + f, "utf8")).name }))))'
+const fs = require("fs"), long = ({ route, finish }) => route.slice(1, finish + 1).reduce((sum, p, i) => sum + Math.hypot(p.x - route[i].x, p.z - route[i].z), 0)
+const all = fs.readdirSync("levels").filter(f => f.endsWith(".json")).map(f => ({ id: f.slice(0, -5), ...JSON.parse(fs.readFileSync("levels/" + f, "utf8")) })).sort((a, b) => long(a) - long(b))
+fs.writeFileSync("build/site/levels.json", JSON.stringify(all.map(({ id, name, about }) => ({ id, name, about, picture: fs.existsSync(`page/art/course-${id}.jpg`) }))))'
