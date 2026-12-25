@@ -77,7 +77,7 @@ function hear({ cue, who, x, y, z, force }) {
 // Gear, in words. `brought` is the kind each racer came with, which is enough to name any piece.
 let brought = [], newsFor = 0
 const the = i => `the ${NAMES[i]}`, The = i => `The ${NAMES[i]}`, thing = i => GEAR[brought[i]].name.toLowerCase()
-function tell(text, mood = '', seconds = 2.6) { $('news').textContent = text; $('news').className = mood; newsFor = seconds }
+function tell(text, mood = '', seconds = 2.6) { $('news').textContent = text; $('news').className = mood; newsFor = text ? seconds : 0 }
 function hearGear(cue, who, other, near) {
   if (race.racers[ME].finish) return
   const mine = who === ME
