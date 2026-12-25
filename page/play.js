@@ -28,10 +28,11 @@ buttons('bring', 'gear', [1, 2].map(id => ({ id, name: GEAR[id].name })), id => 
 /** Chooses a way to play. */
 game.use = id => {
   if (game.playing) game.menu()
-  game.mode = MODES.find(m => m.id === id)
+  const was = game.mode; game.mode = MODES.find(m => m.id === id)
   for (const m of MODES) if (m.panel) m.panel.hidden = m !== game.mode
   document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === id))
   $('play').textContent = game.mode.go
+  if (was !== game.mode) { was?.shut?.(); game.mode.open?.() }
 }
 buttons('modes', 'mode', MODES, game.use); $('modes').hidden = MODES.length < 2
 for (const m of MODES) {

@@ -159,6 +159,7 @@ function draw(t) {
   puffs.forEach((p, i) => { const o = dust[i]; o.visible = p.left > 0; if (o.visible) { o.position.set(p.x, p.y, p.z); o.scale.setScalar(Math.max(0.01, p.size * Math.sin(p.left * Math.PI * 0.85 + 0.3) * Math.min(1, Math.max(0, (o.position.distanceTo(chase.lens.position) - 2.5) / 4)))) } })
   const at = poses[ME].at, hint = running ? race.hint(ME) : null
   gear.draw(race, poses, chase.lens, hint, ME, game.time, t); if (hint) words.showGear(race.racers[ME], hint, ME)
+  race.draw?.(t)
   if (playing) game.mode.draw?.(t)
   screen.draw(chase.lens, at.x + Math.sin(chase.yaw) * 15, at.z + Math.cos(chase.yaw) * 15, playing && at, game.time)
 }

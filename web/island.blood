@@ -99,3 +99,27 @@ pub fn island_bank(handle: u64, stash: [u8], mut out: [u8]) -> u32 {
     if long.to_u64() > out.len() { o.trip.banked = false }
     long
 }
+
+/// Checks a saved stash. Writes it again if it is sound, and returns 0 if it is not.
+@export("island_stash")
+pub fn island_stash(stash: [u8], mut out: [u8]) -> u32 {
+    let s = try { rules.Stash.load(stash)? } catch { rules.BadStash => return 0 }
+    write(std.json.encode<rules.Stash>(s), mut out)
+}
+
+/// Writes a sound stash with everything that could be saved from a broken one.
+@export("island_rescue")
+pub fn island_rescue(stash: [u8], mut out: [u8]) -> u32 { write(std.json.encode<rules.Stash>(rules.Stash.rescue(stash)), mut out) }
+
+/// Writes three islands to choose from as a seed and a hardness each, then the hardest one open and how many more trips open the next. Returns 0 for a bad stash.
+@export("island_offers")
+pub fn island_offers(stash: [u8], seed: u32, mut out: [u32]) -> u32 {
+    let s = try { rules.Stash.load(stash)? } catch { rules.BadStash => return 0 }
+    let at: u64 = 0
+    let all: Vec<u32> = []
+    for o in s.offers(seed) { all.push(o.seed); all.push(o.hard) }
+    all.push(s.reach())
+    all.push(s.until())
+    for v in all { if at < out.len() { out[at] = v }; at += 1 }
+    at.to_u32()
+}

@@ -45,7 +45,7 @@ export function buildGear(q, cast) {
     /** `hint` is what the player's slots would do now, or nothing when they are not racing. */
     draw(race, poses, lens, hint, me, time, t) {
       race.racers.forEach((r, i) => {
-        packs[i].forEach(({ kinds }, n) => { for (const g of [1, 2]) kinds[g].visible = r.gear[n] === g })
+        packs[i].forEach(({ kinds }, n) => { for (const g of [1, 2]) kinds[g].visible = r.gear[n] === g && !r.own })
         const { line, end } = ropes[i]; line.visible = end.visible = !!r.rope
         if (r.rope) {
           const p = poses[i].at; a.set(p.x + Math.sin(p.face) * 0.4, p.y + (r.on ? 1.2 : 1.9), p.z + Math.cos(p.face) * 0.4); b.set(r.ropeX, r.ropeY, r.ropeZ); d.copy(b).sub(a); const long = Math.max(0.01, d.length())

@@ -125,6 +125,9 @@ pub fn Island.dry(n: Island, y: f32) -> f32 {
     99999.0
 }
 
+/// Only the shape, without building the rest.
+pub fn Island.outline(seed: u32, hard: u32) -> Shape { let dice = Dice.new(seed, std.num.clamp(hard, 1, HARDEST)); [Shape.Bay, Shape.Cone, Shape.Spine, Shape.Scatter, Shape.Twins][dice.pick(5)] }
+
 /// Makes the island for a seed and a hardness.
 pub fn Island.make(seed: u32, hard: u32) -> Island {
     let grade = std.num.clamp(hard, 1, HARDEST)
@@ -134,7 +137,7 @@ pub fn Island.make(seed: u32, hard: u32) -> Island {
     let long = 268.0 - 7.0 * grade.to_f32()
     let n = Island {
         seed, hard: grade, mood, shape
-        level: Level { name: "Island", place: "isle", colours: (match mood { Mood.Sand => "day", Mood.Jungle => "day", Mood.Volcano => "dusk" }), sea: WATERS[0] - WADE, finish: 1, blocks: [], route: [] }
+        level: Level { name: "Island", place: (match mood { Mood.Sand => "sand", Mood.Jungle => "jungle", Mood.Volcano => "volcano" }), colours: (match mood { Mood.Sand => "day", Mood.Jungle => "day", Mood.Volcano => "dusk" }), sea: WATERS[0] - WADE, finish: 1, blocks: [], route: [] }
         grounds: [], links: [], finds: [], shells: [], lairs: [], boat: Dot { x: 0.0, y: 0.0, z: JETTY - 2.2 }
         rises: [std.f32.round(long * 0.36), std.f32.round(long * 0.68), long - RISING]
     }

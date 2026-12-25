@@ -1,0 +1,77 @@
+/// What a stash means to trips: which islands it opens, and what can be saved from a broken one.
+namespace rules
+
+/// How many trips must bring something home before each harder kind of island opens.
+const TRIPS_EACH: u32 = 2
+
+/// The hardest island this stash opens.
+pub fn Stash.reach(s: Stash) -> u32 { std.num.min(HARDEST, 1 + s.hauls / TRIPS_EACH) }
+
+/// Trips still to go before something harder opens, or 0 if everything is open.
+pub fn Stash.until(s: Stash) -> u32 { if s.reach() == HARDEST { 0 } else { TRIPS_EACH - s.hauls % TRIPS_EACH } }
+
+@derive(Copy)
+pub struct Offer { pub seed: u32, pub hard: u32 }
+
+/// Three islands to choose from: one of the hardest open, and two that are kinder. No two have the same shape.
+pub fn Stash.offers(s: Stash, seed: u32) -> Vec<Offer> {
+    let dice = Dice.new(seed, 41)
+    let reach = s.reach()
+    let out: Vec<Offer> = []
+    let seen: Vec<Shape> = []
+    for i in 0..3 {
+        let hard = if i == 2 { reach } else if i == 1 { std.num.max(1, reach - std.num.min(reach, 1)) } else { 1 + dice.pick(std.num.max(1, reach.to_u64() / 2)).to_u32() }
+        for _ in 0..20 {
+            let next = (dice.roll() * 16777216.0).to_u32() + 1
+            let shape = Island.outline(next, hard)
+            let again = false
+            for o in seen { if o == shape { again = true } }
+            if again { continue }
+            seen.push(shape)
+            out.push(Offer { seed: next, hard })
+            break
+        }
+    }
+    out
+}
+
+/// Reads a number that follows a name in broken JSON.
+priv fn after(text: [u8], name: [u8], most: u32) -> u32 {
+    for i in 0..text.len() {
+        if i + name.len() > text.len() { break }
+        let same = true
+        for j in 0..name.len() { if text[i + j] != name[j] { same = false; break } }
+        if !same { continue }
+        let v: u64 = 0
+        for k in (i + name.len())..text.len() {
+            let c = text[k]
+            if c >= '0' && c <= '9' { v = std.num.min(v * 10 + (c - '0').to_u64(), 1_000_000_000_000) } else if v > 0 || (c != ' ' && c != ':' && c != '"') { break }
+        }
+        return if v > most.to_u64() { 0 } else { v.to_u32() }
+    }
+    0
+}
+
+/// Saves what it can from a stash that `Stash.load` refused: every whole piece, and the numbers if they make sense.
+pub fn Stash.rescue(bytes: [u8]) -> Stash {
+    let s = Stash {}
+    if bytes.len() > 4_000_000 { return s }
+    s.coins = after(bytes, b"\"coins\"", MOST_COINS)
+    s.hauls = after(bytes, b"\"hauls\"", MOST_COINS)
+    let from: Option<u64> = .None
+    let seen: Vec<u32> = []
+    for i in 0..bytes.len() {
+        if bytes[i] == '{' { from = .Some(i) }
+        if bytes[i] != '}' { continue }
+        if from is .Some(a) {
+            let piece = try { Option<Loot>.Some(std.json.decode_bytes<Loot>(bytes[a..i + 1])?) } catch { std.json.Bad => Option<Loot>.None }
+            if piece is .Some(p) {
+                let again = false
+                for o in seen { if o == p.id { again = true } }
+                if !again { seen.push(p.id); let _ = s.keep(p.gear, p.quirk, p.seed) }
+            }
+        }
+        from = .None
+    }
+    s
+}

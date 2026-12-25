@@ -19,7 +19,7 @@ export function buildCourse(k, site, place) {
     else if (b.look === 'Huts') huts(b, under(x, z, b.y))
     else {
       const low = beside(b); if (low !== null) box(b, low, b.y - 1, M('side', place.side), 0.25)
-      box(b, b.y - 0.4, b.y, b.look === 'Path' ? place.path ?? M('wood', place.deck) : M('deck', place.deck, place.trim ? { b: place.trim } : {})); box(b, b.y - 1, b.y - 0.4, M('side', place.side), 0.25)
+      box(b, b.y - 0.4, b.y, place.top?.(b) ?? (b.look === 'Path' ? place.path ?? M('wood', place.deck) : M('deck', place.deck, place.trim ? { b: place.trim } : {}))); box(b, b.y - 1, b.y - 0.4, M('side', place.side), 0.25)
       place.under(k, b, site.floor)
       if (b.look === 'Deck') lamps(b)
     }
@@ -59,7 +59,7 @@ export function buildCourse(k, site, place) {
     const [u0, u1, v0, v1] = r.turned ? [r.x0, r.x1, r.z0, r.z1] : [r.z0, r.z1, r.x0, r.x1], up = r.y1 > r.y0 ? '+' : '-', low = Math.min(r.y0, r.y1), floor = under((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, low + 0.3), y = low - floor > 3 ? low - 0.5 : floor
     /** A slice of the ramp from `a` to `b` across it, raised by `lift`. */
     const slice = (a, b, lift, m) => { const g = solid([[u0, y + (lift && 0.02)], [u1, y + (lift && 0.02)], [u1, r.y1 + lift], [u0, r.y0 + lift]].map(([u, h]) => [r.turned ? u : -u, h]), b - a); if (r.turned) g.translate(0, 0, a); else { g.rotateY(PI / 2); g.translate(a, 0, 0) } put(root, g, m) }
-    slice(v0 + 0.1, v1 - 0.1, 0, M('yellow', `chev${up}${r.turned ? 'x' : 'z'}`, { b: 'cream', s: (v0 + v1) / 2 || 1e-3 }))
+    slice(v0 + 0.1, v1 - 0.1, 0, place.ramp?.(r, `chev${up}${r.turned ? 'x' : 'z'}`) ?? M('yellow', `chev${up}${r.turned ? 'x' : 'z'}`, { b: 'cream', s: (v0 + v1) / 2 || 1e-3 }))
     for (const v of [v0 + 0.1, v1 - 0.1]) slice(v - 0.13, v + 0.13, 0.12, M('navy'))
   }
 

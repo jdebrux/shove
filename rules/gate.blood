@@ -63,6 +63,8 @@ pub fn World.still(w: World, x: f32, z: f32) -> (f32, u32) {
 
 priv fn World.treads(w: World, i: u64, p: Spot) -> bool {
     let r = w.racers[i]
+    // Pests are too light for a pad.
+    if w.roam && i > 0 { return false }
     r.on && r.stun <= 0.0 && r.out <= 0.0 && r.finish == 0 && std.f32.hypot(r.x - p.x, r.z - p.z) < PAD && std.f32.abs(r.y - w.level.ground(p.x, p.z).y) < 0.7
 }
 
