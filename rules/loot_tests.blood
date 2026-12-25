@@ -1,0 +1,28 @@
+namespace rules
+
+priv fn spoilt(text: str) -> str { try { let _ = Stash.load(raw(text))?; "" } catch { BadStash { why } => why } }
+
+test "a stash survives being saved" {
+    let s = Stash.load(raw("{}"))?
+    assert s.keep(Gear.Plank, Quirk.Long, 7) && s.keep(Gear.Grapple, Quirk.Cursed, 8)
+    let back = Stash.load(raw(std.json.encode<Stash>(s)))?
+    assert back.loot.len() == 2 && back.next == 3 && back.loot[1].id == 2
+    assert back.loot[0].quirk == Quirk.Long && back.loot[1].gear == Gear.Grapple && back.loot[1].seed == 8
+}
+
+test "a stash that has been tampered with is refused" {
+    assert spoilt("") != "" && spoilt("[]") != "" && spoilt("{\"version\":2}") != ""
+    assert spoilt("{\"coins\":4000000000}") == "the stash holds too much"
+    assert spoilt("{\"next\":5,\"loot\":[{\"id\":1,\"gear\":\"Grapple\",\"quirk\":\"Long\"}]}") == "a piece has a quirk that does not suit it"
+    assert spoilt("{\"next\":5,\"loot\":[{\"id\":1,\"gear\":\"None\"}]}") == "a piece has a quirk that does not suit it"
+    assert spoilt("{\"next\":2,\"loot\":[{\"id\":2,\"gear\":\"Plank\"}]}") == "a piece has a number it cannot have"
+    assert spoilt("{\"next\":5,\"loot\":[{\"id\":1,\"gear\":\"Plank\"},{\"id\":1,\"gear\":\"Plank\"}]}") == "two pieces have the same number"
+}
+
+test "a full stash takes no more" {
+    let s = Stash {}
+    for i in 0..MOST_LOOT { assert s.keep(Gear.Plank, Quirk.Plain, i.to_u32()) }
+    assert !s.keep(Gear.Plank, Quirk.Plain, 1) && s.loot.len() == MOST_LOOT
+    let odd = Stash {}
+    assert !odd.keep(Gear.Plank, Quirk.Sticky, 1) && odd.loot.len() == 0
+}

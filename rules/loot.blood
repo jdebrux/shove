@@ -1,0 +1,61 @@
+/// Loot: gear brought home from an island, and what makes each piece odd.
+/// A rarer piece is stranger, not stronger. Every quirk MUST cost as much as it gives, and none may make anyone run faster or jump higher.
+namespace rules
+
+/// `Long` planks reach further but fall sooner. `Slick` ones stop anyone on them from turning, whoever laid them.
+/// `Stretchy` grapples reach further but rest for longer. `Sticky` ones take a rival's gear and leave the rival where they are.
+/// `Loyal` gear comes home at once when dropped, but whoever brings it cannot pick up anyone else's.
+/// Nobody who carries `Cursed` gear can shove.
+@derive(Copy, Eq, std.Json)
+pub enum Quirk { Plain, Long, Slick, Stretchy, Sticky, Loyal, Cursed }
+
+/// One piece. `id` tells a player's pieces apart, and `seed` picks its name and colours.
+@derive(Copy, std.Json)
+pub struct Loot { pub id: u32, pub gear: Gear, pub quirk: Quirk = Quirk.Plain, pub seed: u32 = 0 }
+
+/// Everything a player owns, as their own device saves it.
+@derive(std.Json)
+pub struct Stash {
+    pub version: u32 = 1
+    pub coins: u32 = 0
+    /// The number the next piece will get.
+    pub next: u32 = 1
+    pub loot: Vec<Loot> = []
+}
+
+pub struct BadStash { pub why: str }
+
+pub const MOST_LOOT: u64 = 200
+pub const MOST_COINS: u32 = 1_000_000_000
+const MOST_STASH: u64 = 100_000
+
+/// How strange a quirk is, from 0 to 3.
+pub fn Quirk.rare(q: Quirk) -> u32 { match q { Quirk.Plain => 0, Quirk.Long => 1, Quirk.Stretchy => 1, Quirk.Slick => 2, Quirk.Loyal => 2, Quirk.Sticky => 3, Quirk.Cursed => 3 } }
+
+/// Whether a quirk makes sense on a piece of gear.
+pub fn Quirk.suits(q: Quirk, g: Gear) -> bool {
+    match q { Quirk.Long => g == Gear.Plank, Quirk.Slick => g == Gear.Plank, Quirk.Stretchy => g == Gear.Grapple, Quirk.Sticky => g == Gear.Grapple, _ => g != Gear.None }
+}
+
+/// Checks a saved stash. People can edit their own, so nothing in it is trusted.
+pub fn Stash.load(bytes: [u8]) -> Stash fails { BadStash } {
+    if bytes.len() > MOST_STASH { fail BadStash { why: "the stash is too big" } }
+    let s = try { std.json.decode_bytes<Stash>(bytes)? } catch { std.json.Bad => fail BadStash { why: "the stash is not valid JSON of the right shape" } }
+    if s.version != 1 { fail BadStash { why: "the stash is from another version" } }
+    if s.loot.len() > MOST_LOOT || s.coins > MOST_COINS { fail BadStash { why: "the stash holds too much" } }
+    for i in 0..s.loot.len() {
+        let a = s.loot[i]
+        if !a.quirk.suits(a.gear) { fail BadStash { why: "a piece has a quirk that does not suit it" } }
+        if a.id == 0 || a.id >= s.next { fail BadStash { why: "a piece has a number it cannot have" } }
+        for j in 0..i { if s.loot[j].id == a.id { fail BadStash { why: "two pieces have the same number" } } }
+    }
+    s
+}
+
+/// Adds a piece and gives it a number. Says whether there was room.
+pub fn Stash.keep(mut s: Stash, gear: Gear, quirk: Quirk, seed: u32) -> bool {
+    if s.loot.len() >= MOST_LOOT || !quirk.suits(gear) || s.next == 4_294_967_295 { return false }
+    s.loot.push(Loot { id: s.next, gear, quirk, seed })
+    s.next += 1
+    true
+}
