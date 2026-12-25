@@ -16,12 +16,13 @@ export const SETS = [
   { id: 'rafts', name: 'Rafts across a gap', about: 'Three rafts that drift from side to side.', parts: [deck(-6, 6, -6, 0), ['raft', { x: 0, z: -10.5, phase: 0 }], ['raft', { x: 0, z: -17, phase: 2.1 }], ['raft', { x: 0, z: -23.5, phase: 4.2 }], deck(-6, 6, -40, -28), save(-32)], out: { z: -40 } },
   { id: 'gated', name: 'Gate with a way round', about: 'One racer opens it. The slow path goes past it.', parts: [deck(-6, 6, -24, 0), ['path', { x0: 6, x1: 9.5, z0: -20, z1: -4, y: 0 }], ['gate', { x0: -6, x1: 6, z0: -12.3, z1: -11.7, y: 0, opens: { x: -2.5, z: -8 }, bolts: { x: 3, z: -16 } }], save(-20)], out: { z: -24 } },
   { id: 'barrels', name: 'Barrel run', about: 'Two barrels that roll to and fro.', parts: [deck(-6, 6, -22, 0), ['roller', { x: 0, z: -7, phase: 0 }], ['roller', { x: 0, z: -14, phase: 3.14 }], fence(-5.8, -22, 0), fence(5.8, -22, 0)], out: { z: -22 } },
-  { id: 'poppers', name: 'Popping floor', about: 'Drums that jump out of the ground.', parts: [deck(-6, 6, -20, 0), ['popper', { x: -3, z: -6 }], ['popper', { x: 2.5, z: -7, phase: 2 }], ['popper', { x: 0, z: -11, phase: 4 }], ['popper', { x: -3, z: -15, phase: 3 }], ['popper', { x: 3, z: -15, phase: 1 }]], out: { z: -20 } },
+  // Any nearer the edge, and a rival can be thrown off by the same one every time round.
+  { id: 'poppers', name: 'Popping floor', about: 'Drums that jump out of the ground.', parts: [deck(-6, 6, -20, 0), ['popper', { x: -2, z: -6 }], ['popper', { x: 2, z: -7, phase: 2 }], ['popper', { x: 0, z: -11, phase: 4 }], ['popper', { x: -2, z: -15, phase: 3 }], ['popper', { x: 2, z: -15, phase: 1 }], fence(-5.8, -20, 0), fence(5.8, -20, 0)], out: { z: -20 } },
   { id: 'belts', name: 'Moving belts', about: 'One belt helps, and the other holds them back.', parts: [deck(-6, 6, -20, 0), ['belt', { x0: -5, x1: -0.5, z0: -16, z1: -4, push: 4 }], ['belt', { x0: 0.5, x1: 5, z0: -16, z1: -4, push: -4 }], save(-18)], out: { z: -20 } },
   { id: 'up', name: 'Up a level', about: 'A slope to a higher floor.', parts: [deck(-6, 6, -6, 0), ['ramp', { x0: -6, x1: 6, z0: -12, z1: -6, y0: 3, y1: 0 }], deck(-6, 6, -22, -12, 3)], out: { z: -22, y: 3 } },
   { id: 'down', name: 'Drop down', about: 'A long way down to a lower floor.', parts: [deck(-6, 6, -6, 0), deck(-6, 6, -24, -9, -3), save(-16)], out: { z: -24, y: -3 } },
-  { id: 'right', name: 'Turn right', about: 'Sends the course to the right.', parts: [deck(-6, 6, -14, 0)], out: { x: 6, z: -8, turn: 1 } },
-  { id: 'left', name: 'Turn left', about: 'Sends the course to the left.', parts: [deck(-6, 6, -14, 0)], out: { x: -6, z: -8, turn: 3 } },
+  { id: 'right', name: 'Turn right', about: 'Sends the course to the right.', parts: [deck(-6, 6, -14, 0), deck(6, 14, -14, -2), ['bend', { x: 1, z: -7 }]], out: { x: 14, z: -8, turn: 1 } },
+  { id: 'left', name: 'Turn left', about: 'Sends the course to the left.', parts: [deck(-6, 6, -14, 0), deck(-14, -6, -14, -2), ['bend', { x: -1, z: -7 }]], out: { x: -14, z: -8, turn: 3 } },
 ]
 export const setById = id => SETS.find(s => s.id === id)
 
@@ -48,7 +49,8 @@ export function extended(level, set) {
   const { level: next, ids } = added({ ...level, steps: undefined }, parts.filter(([key]) => key !== 'steps'))
   // The finish stands back from the edge, so that everyone has room to stop.
   const end = { kind: 'finish', x: tidy(way.x - dx * 4), z: tidy(way.z - dz * 4) }
-  return { level: { ...next, steps: [...steps.slice(0, -1), ...keep, ...saves.filter(s => Math.hypot(s.x - end.x, s.z - end.z) > 6), end] }, ids }
+  // Going down again and again would end up under the water.
+  return { level: { ...next, sea: tidy(Math.min(next.sea, way.y - 3)), steps: [...steps.slice(0, -1), ...keep, ...saves.filter(s => Math.hypot(s.x - end.x, s.z - end.z) > 6), end] }, ids }
 }
 
 const first = { name: 'My course', place: 'pier', colours: 'day', sea: -5.4 }

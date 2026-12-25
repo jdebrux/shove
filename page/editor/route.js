@@ -11,6 +11,8 @@ export function reach(up, slope = 0) {
   const vy = Math.min(13, JUMP + slope * RUN), fall = vy * vy / (2 * RISING) - up + 0.45
   return fall <= 0 ? 0 : Math.max(0, RUN * (vy / RISING + Math.sqrt(2 * fall / FALLING)) - 0.6)
 }
+/** They aim at a spot 4.5 metres ahead, so a turn any closer than this to a landing makes them turn in the air, and fall short. */
+const AIM = 5
 /** They need longer to line up with a raft, and take a shorter jump on the way round a gate. */
 const RAFT_GAP = 4, DETOUR_GAP = 2.8
 const WAYS = Array.from({ length: 16 }, (_, i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8)])
@@ -54,7 +56,7 @@ function search(map, from, to, { shutGates = false, most = Infinity } = {}) {
       const j = i + dv * nx + du, up = y[j] - y[i]; if (up < -0.9 || raft[j] !== raft[i]) edge = true
       if (up < -1 || up > HOP || closed(j) || done[j]) continue
       if (du && dv) { const a = i + du, b = i + dv * nx; if (closed(a) || closed(b) || y[a] - y[i] > HOP || y[b] - y[i] > HOP) continue }
-      go(i, j, size * (du && dv ? Math.SQRT2 : 1) * weight(map, j) + (up > 0.5 + size * 0.4 ? 3 : 0) + (raft[j] !== raft[i] ? 2 : 0), 0)
+      go(i, j, size * (du && dv ? Math.SQRT2 : 1) * weight(map, j) + (up > 0.5 + size * 0.4 ? hop(up) : 0) + (raft[j] !== raft[i] ? 2 : 0), 0)
     }
     if (edge) leaps(i)
   }
@@ -62,6 +64,8 @@ function search(map, from, to, { shutGates = false, most = Infinity } = {}) {
   const path = []; for (let i = to; i >= 0; i = back[i]) path.push(i)
   return { path: path.reverse(), leapt, cost }
 }
+/** High hops often fail, above all at a slant, so a long walk round is better. */
+const hop = up => 3 + 40 * Math.max(0, up - 0.6)
 /** The middle of the ground is easiest, and beside a moving bar is harder. */
 const weight = (map, i) => { const k = Math.max(0, 2.5 - map.room[i]) / 2.5; return (1 + 2.5 * k * k) * (map.risky[i] ? 1.25 : 1) }
 
@@ -113,18 +117,18 @@ function shaped(map, found, { shutGates = false } = {}) {
     const foot = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1, y = d => { const i = map.at(p.x + (p.x - q.x) / l * d, p.z + (p.z - q.z) / l * d); return i < 0 ? NONE : map.y[i] }; let d = 0; while (d < 14 && y(d + 1) > NONE && y(d) - y(d + 1) > 0.08) d++; return Math.max(4, d + 2.5) }
     /** The spot `most` metres from an end, straight on from a leap, or as far as there is room. */
     const on = (p, q, most) => { const l = Math.hypot(q.x - p.x, q.z - p.z) || 1; for (let d = most; d >= 1; d -= 0.5) { const s = { x: p.x + (p.x - q.x) / l * d, z: p.z + (p.z - q.z) / l * d, keep: true }; if (straight(map, p, s, shutGates) < Infinity) return s } return null }
-    let run_up = after && on(last, at(after[0]), foot(last, at(after[0]))), run_off = before && on(first, at(before.at(-1)), 3)
+    let run_up = after && on(last, at(after[0]), foot(last, at(after[0]))), run_off = before && on(first, at(before.at(-1)), AIM)
     // Neither may go past the other end of this piece of ground, or rivals would turn back.
     const along = (p, q) => (p.x - q.x) * (last.x - first.x) + (p.z - q.z) * (last.z - first.z), long = along(last, first)
     if (run_off && along(run_off, first) > long * 0.8) run_off = null; if (run_up && along(run_up, first) < long * 0.2) run_up = null
     let middle = line.slice(1, -1)
     if (run_up) while (middle.length && (Math.hypot(middle.at(-1).x - last.x, middle.at(-1).z - last.z) < Math.hypot(run_up.x - last.x, run_up.z - last.z) + 0.5 && straight(map, middle.at(-2) ?? run_off ?? first, run_up, shutGates) < Infinity)) middle.pop()
-    if (run_off) while (middle.length && (Math.hypot(middle[0].x - first.x, middle[0].z - first.z) < 3.5 && straight(map, run_off, middle[1] ?? run_up ?? last, shutGates) < Infinity)) middle.shift()
+    if (run_off) while (middle.length && (Math.hypot(middle[0].x - first.x, middle[0].z - first.z) < AIM + 0.5 && straight(map, run_off, middle[1] ?? run_up ?? last, shutGates) < Infinity)) middle.shift()
     let points = [first, run_off, ...middle, run_up, last].filter(Boolean)
     // On a short piece of ground the two would cross over, so rivals just run from one side to the other.
     if (run_off && run_up && !middle.length && along(run_up, run_off) <= 0) points = [first, last]
     if (run.length === 1) points = [first]
-    if (before) points[0] = { ...points[0], keep: true, edge: rafts(before) ? 0.2 : 0.5 }; if (after) points[points.length - 1] = { ...points.at(-1), keep: true, edge: rafts(after) ? 0.2 : 0.5 }
+    if (before) points[0] = { ...points[0], keep: true, land: true, edge: rafts(before) ? 0.2 : 0.5 }; if (after) points[points.length - 1] = { ...points.at(-1), keep: true, edge: rafts(after) ? 0.2 : 0.5 }
     out.push(...rounded(map, points, shutGates))
   })
   return out
@@ -149,7 +153,10 @@ export function plan(level, steps) {
   for (let k = 0; k < steps.length; k++) {
     const s = steps[k], next = steps[k + 1], here = { x: s.x, z: s.z, save: s.kind === 'save' || s.kind === 'start', step: k, keep: true }; points.push(here)
     if (!next) break
-    const a = cell(s), b = cell(next); if (!firm(a) || !firm(b)) continue
+    // A step just after a landing MUST NOT turn them either, so the way goes straight on past it for a little.
+    const n = points.findLastIndex(p => p.land), land = points[n], past = land && AIM - Math.hypot(s.x - land.x, s.z - land.z); let first = s
+    if (past > 1 && points.length - n < 5) { const o = points[n - 1], l = Math.hypot(s.x - o.x, s.z - o.z) || 1; for (let d = past; d > 1; d -= 0.5) { const p = { x: s.x + (s.x - o.x) / l * d, z: s.z + (s.z - o.z) / l * d }; if (straight(map, s, p) < Infinity) { points.push({ ...p, step: k, keep: true }); first = p; break } } }
+    const a = cell(first), b = cell(next); if (!firm(a) || !firm(b)) continue
     const found = search(map, a, b)
     if (!found.path) { breaks.push({ from: k, to: k + 1, ...explain(map, found.done, b) }); continue }
     points.push(...shaped(map, found).slice(1, -1).map(p => ({ ...p, step: k })))
@@ -184,9 +191,20 @@ function measured(map, points) {
     const a = points[i], b = points[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l
     for (let d = 0; d <= l; d += 1) { const c = clear(map, { x: a.x + dx * d, z: a.z + dz * d }, dx, dz); if (c === 0) continue; if (d < l * 0.6 || l < 3) least[i] = Math.min(least[i], c); if (d > l * 0.4 || l < 3) least[i + 1] = Math.min(least[i + 1], c) }
   }
+  points.forEach((p, i) => { least[i] = Math.min(least[i], cornering(points, i) + 0.5) })
   // In the air they cannot spread out or close up, so both sides of a leap get the width of the narrower one.
   points.forEach((p, i) => { if (p.edge && points[i + 1]?.edge) least[i] = least[i + 1] = Math.min(least[i], least[i + 1]) })
   return points.map((p, i) => ({ ...p, wide: p.raft ? 0.2 : clamp(Math.floor((least[i] - 0.5) / 6.4 * 20) / 20, 0, p.edge ?? 1) }))
+}
+/**
+ * How far from the line rivals can run past a point. They aim 4.5 metres ahead in their own lane, so on the inside of a sharp corner
+ * that spot can be right beside them, and they would wait there for ever.
+ */
+function cornering(points, i) {
+  const way = k => { const a = points[k], b = points[k + 1]; return Math.atan2(b.z - a.z, b.x - a.x) }, apart = (a, b) => Math.hypot(points[a].x - points[b].x, points[a].z - points[b].z)
+  let lo = i, hi = i, back = 0, on = 0; while (lo > 0 && back < 3) back += apart(lo, --lo); while (hi < points.length - 1 && on < 3) on += apart(hi, ++hi)
+  let turn = 0, most = 0; for (let k = lo + 1; k < hi; k++) { const d = way(k) - way(k - 1); turn += Math.atan2(Math.sin(d), Math.cos(d)); most = Math.max(most, Math.abs(turn)) }
+  return most < 0.2 ? Infinity : 1.6 / Math.tan(Math.min(most, 3) / 2)
 }
 
 /** The way round a gate that is held shut. */

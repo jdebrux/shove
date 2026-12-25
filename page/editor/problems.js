@@ -4,6 +4,8 @@ import { KEYS, rowOf } from './parts.js'
 import { named, planOf, routed, stepsOf } from './made.js'
 import { tidy } from './shapes.js'
 
+/** How many pieces the rules allow. */
+const MOST = 2000
 const m = v => `${Math.round(v * 2) / 2} m`, HOP = 1.6
 const NAME = { start: 'The start', finish: 'The finish', save: 'This save point', bend: 'This “go this way” mark' }
 /** Whether a part has one flat floor under all of it, as the rules want for belts and poppers. */
@@ -16,8 +18,8 @@ function flat(level, b, y) {
 /** What is wrong, worst first: `{ text, stop, id, x, z, fix }`. `stop` means it cannot be raced until it is put right. `fix` puts it right. */
 export function problems(level) {
   const out = [], steps = stepsOf(level), plan = planOf(level), add = (text, at, o = {}) => out.push({ text, x: at.x, z: at.z, stop: true, ...o })
-  const dry = steps.map(s => !!floorAt(level, s.x, s.z)), onRaft = p => (level.rafts ?? []).some(r => Math.abs(r.x - p.x) < r.half_x && Math.abs(r.z - p.z) < r.half_z)
-  steps.forEach((s, i) => { if (!dry[i]) add(`${NAME[s.kind]} is ${onRaft(s) ? 'on a raft, which moves' : 'over the water'}. Move it on to some floor.`, s, { id: named('steps', i) }) })
+  const wet = f => f && f.y <= level.sea, fix = { name: 'Lower the water', make: drained }, dry = steps.map(s => { const f = floorAt(level, s.x, s.z); return !!f && !wet(f) }), onRaft = p => (level.rafts ?? []).some(r => Math.abs(r.x - p.x) < r.half_x && Math.abs(r.z - p.z) < r.half_z)
+  steps.forEach((s, i) => { if (wet(floorAt(level, s.x, s.z))) add(`${NAME[s.kind]} is under the water. Raise the floor, or lower the water.`, s, { id: named('steps', i), fix }); else if (!dry[i]) add(`${NAME[s.kind]} is ${onRaft(s) ? 'on a raft, which moves' : 'over the water'}. Move it on to some floor.`, s, { id: named('steps', i) }) })
   for (let i = 1; i < steps.length; i++) if (Math.hypot(steps[i].x - steps[i - 1].x, steps[i].z - steps[i - 1].z) < 1.5) add(`${NAME[steps[i].kind]} is too close to the one before it.`, steps[i], { id: named('steps', i) })
   for (const b of plan.breaks) {
     const to = NAME[steps[b.to].kind].replace('This', 'the next').replace('The', 'the')
@@ -30,17 +32,24 @@ export function problems(level) {
     if (g.why === 'backwards') add('This gate faces the wrong way: racers get to the far side first.', at, { id, fix: { name: 'Turn it round', make: l => ({ ...l, gates: l.gates.map((q, i) => i === g.gate ? { ...q, opens: q.bolts, bolts: q.opens } : q) }) } })
     if (g.why === 'missed') add('Racers never need to go through this gate. Put it across their way.', at, { id, stop: false })
   }
-  ;(level.gates ?? []).forEach((g, i) => { for (const k of ['opens', 'bolts']) { const p = g[k]; if (!floorAt(level, p.x, p.z) || p.x > g.x0 && p.x < g.x1 && p.z > g.z0 && p.z < g.z1) add(`The pad that ${k === 'opens' ? 'opens this gate' : 'holds this gate shut'} needs floor under it.`, p, { id: named('gates', i) }) } })
+  ;(level.gates ?? []).forEach((g, i) => { for (const k of ['opens', 'bolts']) { const p = g[k]; if (!floorAt(level, p.x, p.z) || wet(floorAt(level, p.x, p.z)) || p.x > g.x0 && p.x < g.x1 && p.z > g.z0 && p.z < g.z1) add(`The pad that ${k === 'opens' ? 'opens this gate' : 'holds this gate shut'} needs floor under it.`, p, { id: named('gates', i) }) } })
   for (const key of KEYS) (level[key] ?? []).forEach((p, i) => {
     const r = rowOf(key, p); if (!r) return; const b = r.shape.box(p), at = { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 }, id = named(key, i)
+    if (key === 'blocks' && !r.sits && p.y <= level.sea) add(`${r.name}: this is under the water, so nobody can stand on it.`, at, { id, stop: false, fix })
+    if (key === 'rafts' && (floorAt(level, p.x, p.z)?.y ?? -Infinity) > p.y) add('Raft: there is a floor on top of this, so nobody can ride it. Move one of them.', at, { id, stop: false })
     if (r.flat && !flat(level, b, p.y)) add(`${r.name}: this needs one flat floor under all of it.`, at, { id })
     else if (r.tab === 'danger' && r.sits && key !== 'gates' && !floorAt(level, at.x, at.z)) add(`${r.name}: there is no floor under this, so nobody will meet it.`, at, { id, stop: false })
   })
+  // The points of the way round count too, so a course can be saved and still be too much to race.
+  const count = KEYS.reduce((n, k) => n + (k === 'steps' ? 0 : level[k]?.length ?? 0), level.route.length) + (level.detours ?? []).reduce((n, d) => n + 1 + d.points.length, 0)
+  if (count > MOST) add('This course has too many pieces to race. Delete some of them.', steps[0])
   // Six racers line up side by side, and people stand a step behind them.
   if (dry[0]) { const [a, b] = level.route, l = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l; for (const s of [-5, -3, -1, 1, 3, 5]) if (!floorAt(level, a.x - dz * s - dx * 1.6, a.z + dx * s - dz * 1.6)) { add('Some racers will start over the water. Make the floor round the start 12 m wide, with room behind it.', steps[0], { id: 'steps:0', stop: false }); break } }
   return out.sort((a, b) => b.stop - a.stop)
 }
 
+/** Lowers the water until every floor is well above it. */
+const drained = level => ({ ...level, sea: tidy(Math.min(level.sea, ...level.blocks.filter(p => !rowOf('blocks', p)?.sits).map(p => p.y - 3), ...(level.ramps ?? []).map(p => Math.min(p.y0, p.y1) - 3))) })
 /** Puts a path where a gap is. */
 function bridged(level, b) {
   const long = Math.abs(b.b.x - b.a.x) > Math.abs(b.b.z - b.a.z), y = Math.min(floorAt(level, b.a.x, b.a.z)?.y ?? 0, floorAt(level, b.b.x, b.b.z)?.y ?? 0), lo = (k, e) => Math.floor(Math.min(b.a[k], b.b[k]) - e), hi = (k, e) => Math.ceil(Math.max(b.a[k], b.b[k]) + e)

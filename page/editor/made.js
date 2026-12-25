@@ -2,6 +2,7 @@
 import { floorAt } from './ground.js'
 import { KEYS, rowOf } from './parts.js'
 import { plan } from './route.js'
+import { fits } from './share.js'
 import { clamp, tidy } from './shapes.js'
 
 /** A part is named by its list and its place in it, such as `blocks:3`. */
@@ -97,10 +98,11 @@ const MOST_UNDO = 400
 export class Made {
   constructor(level) { const steps = stepsOf(level); this.level = level.steps === steps ? level : { ...level, steps }; this.picked = []; this.past = []; this.next = [] }
   get edited() { return this.past.length > 0 }
-  /** Makes a change that can be undone. `level` MUST be a new one. */
+  /** Makes a change that can be undone. `level` MUST be a new one. Returns false, and changes nothing, if the course could not be opened again. */
   change(level, picked = this.picked, what = 'That') {
+    const next = routed(level); if (!fits(next)) return false
     this.past.push({ level: this.level, picked: this.picked, what }); if (this.past.length > MOST_UNDO) this.past.shift()
-    this.next = []; this.level = routed(level); this.pick(picked)
+    this.next = []; this.level = next; this.pick(picked); return true
   }
   pick(ids) { this.picked = ids.filter(id => row(this.level, id)) }
   swapTo(from, to) { const s = from.pop(); if (!s) return null; to.push({ level: this.level, picked: this.picked, what: s.what }); this.level = s.level; this.picked = s.picked; return s.what }

@@ -38,9 +38,9 @@ export class Desk {
     if (id) store.chosen(id); else this.save(); this.pictures = null; this.changed(); this.stage.goal.yaw = this.stage.eye.yaw = 0; this.measure(); this.fit(true); this.cursor = { ...stepsOf(level)[0] }
   }
   save() { const id = store.save(this.id, this.level); if (id) this.id = id; else this.say('There is no room left on this device. Use “Share”, then “Save as a file”, to keep this course.', 'bad'); this.on.saved?.() }
-  /** Makes a change, and saves it. */
+  /** Makes a change, and saves it. Returns whether it could. */
   change(level, picked, what, lesson = 'changed') {
-    if (level === this.level) return; this.preview = null; this.made.change(level, picked, what); this.marks = []; this.tale = null; this.halt?.(); this.changed(); this.save(); this.learn(lesson)
+    if (level === this.level) return false; this.preview = null; if (!this.made.change(level, picked, what)) { this.stage.show(this.level, this.look); this.stage.route(this.level); this.draw(); this.say('That would make the course too big, so nothing was changed.', 'bad'); return false } this.marks = []; this.tale = null; this.halt?.(); this.changed(); this.save(); this.learn(lesson); return true
   }
   changed() {
     this.stage.show(this.preview ?? this.level, this.look, !!this.preview); this.stage.route(this.level); this.wrong = problems(this.level); this.stage.outline([]); this.draw()
@@ -56,22 +56,22 @@ export class Desk {
   act(name) {
     const { level, picked } = this; if (!picked.length) return; const many = picked.length > 1 ? 'the pieces' : title(level, picked[0]).toLowerCase()
     if (name === 'turn') this.change(turned(level, picked), picked, `turn ${many}`)
-    if (name === 'higher' || name === 'lower') { const by = (name === 'higher' ? 1 : -1) * this.step; this.change(lifted(level, picked, by), picked, `move ${many} ${name}`); this.pick(this.picked, false); this.tell(`${title(this.level, picked[0])}, ${name} by ${this.step === 1 ? '1 metre' : 'half a metre'}`) }
+    if (name === 'higher' || name === 'lower') { const by = (name === 'higher' ? 1 : -1) * this.step; this.change(lifted(level, picked, by), picked, `move ${many} ${name}`) && this.pick(this.picked, false); this.tell(`${title(this.level, picked[0])}, ${name} by ${this.step === 1 ? '1 metre' : 'half a metre'}`) }
     if (name === 'copy') this.copy()
-    if (name === 'bin') { if (picked.every(id => row(level, id)?.only)) return this.say('Every course needs a start and a finish, so they stay.'); this.change(removed(level, picked), [], `delete ${many}`); this.say(`Deleted ${many}. Undo brings it back.`) }
+    if (name === 'bin') { if (picked.every(id => row(level, id)?.only)) return this.say('Every course needs a start and a finish, so they stay.'); if (this.change(removed(level, picked), [], `delete ${many}`)) this.say(`Deleted ${many}. Undo brings it back.`) }
   }
   copy() {
     const { level, picked } = this, ids = picked.filter(id => !row(level, id).only); if (!ids.length) return this.say('There can only be one of those.')
     const b = centre(level, ids), dx = Math.min(12, Math.max(2, Math.ceil(b.x1 - b.x0) + 1)), list = ids.map(id => { const r = row(level, id); return [r.key, r.shape.move(part(level, id), r.key === 'steps' ? 0 : dx, r.key === 'steps' ? -4 : 0)] }), next = added(level, list)
-    this.change(next.level, next.ids, 'copy'); this.show(this.picked)
+    if (this.change(next.level, next.ids, 'copy')) this.show(this.picked)
   }
   /** Moves what is picked by whole steps. */
-  nudge(dx, dz) { if (!this.picked.length) return; this.change(moved(this.level, this.picked, dx, dz), this.picked, 'move'); this.show(this.picked); const p = centre(this.level, this.picked); this.tell(where(this.level, p.x, p.z)) }
+  nudge(dx, dz) { if (!this.picked.length) return; if (!this.change(moved(this.level, this.picked, dx, dz), this.picked, 'move')) return; this.show(this.picked); const p = centre(this.level, this.picked); this.tell(where(this.level, p.x, p.z)) }
   /** Makes one part bigger or smaller towards `dx`, `dz`. */
   grow(dx, dz) {
     const [id] = this.picked, r = row(this.level, id), p = part(this.level, id); if (!r || this.picked.length > 1) return
     const side = { '1,0': 'x1', '-1,0': 'x1', '0,-1': 'z0', '0,1': 'z0' }[`${Math.sign(dx)},${Math.sign(dz)}`], use = r.shape.sides(p).includes(side) ? side : r.shape.sides(p).includes('b') ? 'b' : null; if (!use) return this.say('That does not change size this way.')
-    const at = grip(r.shape, p, use); this.change(swap(this.level, { [id]: r.shape.size(p, use, { x: at.x + dx, z: at.z + dz }, LEAST) }), this.picked, 'resize'); this.tell(describe(this.level, id))
+    const at = grip(r.shape, p, use); this.change(swap(this.level, { [id]: r.shape.size(p, use, { x: at.x + dx, z: at.z + dz }, LEAST) }), this.picked, 'resize') && this.tell(describe(this.level, id))
   }
   
   // Putting new parts down.
@@ -92,10 +92,10 @@ export class Desk {
   hover(spot, drag) { this.cursor = { x: snap(spot.x, this.step), z: snap(spot.z, this.step) }; if (!this.tool) return; const next = added(this.level, this.made_at(spot, drag)), key = JSON.stringify(next.ids.map(id => part(next.level, id))); if (key === this.last && this.preview) return; this.last = key; this.ghost = next; this.try(next.level) }
   put(spot, drag) {
     const tool = this.tool, next = added(this.level, this.made_at(spot, drag)); this.last = null; this.tool = this.ghost = null
-    this.change(next.level, next.ids, `add ${tool.name.toLowerCase()}`, 'added'); this.pick(this.picked, false); this.say(`Added: ${tool.name}.`)
+    if (!this.change(next.level, next.ids, `add ${tool.name.toLowerCase()}`, 'added')) return; this.pick(this.picked, false); this.say(`Added: ${tool.name}.`)
   }
   /** Joins a ready-made piece on to the end. */
-  extend(set) { const next = extended(this.level, set); this.tool = this.ghost = null; this.change(next.level, next.ids, `add ${set.name.toLowerCase()}`, 'added'); this.show(next.ids, true); this.say(`Added: ${set.name}. The finish is now at the end of it.`) }
+  extend(set) { const next = extended(this.level, set); this.tool = this.ghost = null; if (!this.change(next.level, next.ids, `add ${set.name.toLowerCase()}`, 'added')) return; this.show(next.ids, true); this.say(`Added: ${set.name}. The finish is now at the end of it.`) }
   drop() { this.tool = this.ghost = this.last = null; this.preview = null; this.stage.show(this.level, this.look); this.draw() }
 
   // Finding things.
@@ -206,7 +206,7 @@ export class Desk {
     else h.replaceChildren(el('p', {}, el('b', { textContent: `Step ${this.lesson + 1} of ${LESSONS.length}. ` }), lesson[1]), el('button', { id: 'd-skip', on: () => { this.lesson = 3; this.learn('done') } }, this.lesson === 3 ? 'Got it' : 'Skip'))
   }
   visit(w) { if (w.id) this.pick([w.id]); this.stage.look({ x: w.x, z: w.z, far: Math.min(this.stage.goal.far, 42) }); this.tell(w.text) }
-  mend(w) { const next = w.fix.make(this.level); if (!next) return this.say(w.fix.sorry ?? 'That needs doing by hand.', 'bad'); this.change(next, this.picked, w.fix.name.toLowerCase()); this.say('Fixed. Undo puts it back.', 'good') }
+  mend(w) { const next = w.fix.make(this.level); if (!next) return this.say(w.fix.sorry ?? 'That needs doing by hand.', 'bad'); if (this.change(next, this.picked, w.fix.name.toLowerCase())) this.say('Fixed. Undo puts it back.', 'good') }
 
   // Marks that sit over the course, as buttons, so that a finger, a key or a screen reader can use them.
   pins() {

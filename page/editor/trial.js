@@ -1,7 +1,7 @@
 // Sends rivals round a course in the background, and says how they got on.
 import { plural } from './words.js'
 
-const RACES = 8, RACERS = 6, MOST = 60 * 240, SLICE = 7
+const RACES = 8, RACERS = 6, MOST = 60 * 600, SLICE = 7
 /** Runs whole races a little at a time, so that the page stays quick. `done` gets what happened. Returns a way to stop. */
 export function trial(course, done, progress) {
   const times = [], falls = [], stuck = []; let n = 0, race = null, off = false

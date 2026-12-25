@@ -55,6 +55,8 @@ export function vet(bytes) {
   return { ...l, name: trimmed(l.name) || 'A course', place: typeof l.place === 'string' ? l.place : 'pier', colours: typeof l.colours === 'string' ? l.colours : 'day' }
 }
 export const bytesOf = level => new TextEncoder().encode(JSON.stringify(level))
+/** Whether a course could be opened again once it is saved. */
+export const fits = level => { try { vet(bytesOf(level)); return true } catch { return false } }
 
 /** Offers a level as a file. */
 export function save(level) { const url = URL.createObjectURL(new Blob([bytesOf(level)], { type: 'application/json' })), a = Object.assign(document.createElement('a'), { href: url, download: `${level.name.replace(/[^\p{L}\p{N} -]/gu, '').trim().slice(0, 40) || 'course'}.shove.json` }); a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000) }
