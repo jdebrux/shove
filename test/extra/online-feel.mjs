@@ -20,7 +20,7 @@ for (const p of people) {
   }
 }
 a.room.start(); await until('the race', () => people.every(p => p.race?.known > 180)); road.up = road.down = 0; since = performance.now()
-await until('the end', () => { if (!a.ends.length) bytes = [road.up, road.down].map(v => v / people.length / (performance.now() - since) * 1000); return people.every(p => p.ends.length) }, 400000); story = a.room.story
+await until('the end', () => { if (!a.ends.length) bytes = [road.up, road.down].map(v => v / people.length / (performance.now() - since) * 1000); return people.every(p => p.ends.length) }, course === 'pier' ? 100000 : 400000); story = a.room.story
 assert.deepEqual(a.ends, b.ends)
 
 // Everything that truly happened, from the tape alone.
@@ -38,9 +38,12 @@ for (const p of people) {
     const [cue, , who] = k.split(' ').map(Number), said = heard[k] ?? 0, was = real[k] ?? 0; total += was; extra += Math.max(0, said - was)
     assert.ok(said >= was, `${k}: happened ${was} times, and seat ${seat} heard ${said}`)
     if ([7, 12, 13, 14, 18, 19].includes(cue)) assert.equal(said, was, `news ${k} came ${said} times`)
-    if (who === seat && [1, 5].includes(cue)) assert.equal(said, was, `their own ${cue === 1 ? 'jump' : 'shove'} sounded ${said} times, not ${was}`)
+    // Someone may jump on their own page just after a knock that it has not heard of yet, and only that can undo it.
+    if (who === seat && [1, 5].includes(cue)) assert.ok(said - was <= (real[`4 by ${seat}`] ?? 0), `their own ${cue === 1 ? 'jump' : 'shove'} sounded ${said} times, not ${was}`)
   }
 }
 const steady = mid(shake, 0.99), worst = mid(shake, 0.999)
 console.log(`online-feel on ${course} at ${delay} to ${delay + jitter} ms each way: ${bytes.map(b => (b / 1000).toFixed(1)).join(' kB/s up and ')} kB/s down each, ${mid(lead, 0.5)} ticks ahead, goes back ${mid(depth, 0.5)} ticks in ${mid(back, 0.5).toFixed(3)} ms (99% under ${mid(back, 0.99).toFixed(3)}), rivals' steps change by ${(steady * 100).toFixed(1)} cm at the most in 99% of ticks and ${(worst * 100).toFixed(1)} cm in 99.9%, ${extra} of ${total} sounds were guesses that did not come true`)
-assert.ok(steady < 0.08, 'nobody trembles'); assert.ok(extra < total * 0.12, 'few sounds are wrong'); await road.stop(); process.exit(0)
+// Most ticks are smooth either way, so the few jumps count for more here.
+const jolt = Math.sqrt(shake.reduce((all, v) => all + v * v, 0) / shake.length)
+assert.ok(jolt < 0.02, `rivals jolt by ${jolt} m`); assert.ok(extra < total * 0.12, 'few sounds are wrong'); await road.stop(); process.exit(0)
