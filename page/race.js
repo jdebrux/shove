@@ -8,19 +8,20 @@ const FIELDS = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'face', 'on', 'stun', 'safe', '
 
 const fetchBytes = async url => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()) }
 
-/** Loads the rules. Returns a function that loads a level by its address. */
+/** Loads the rules. Returns two ways to load a level: by its address, or from its bytes. */
 export async function loadRules(wasmUrl) {
   const { instance } = await WebAssembly.instantiate(await fetchBytes(wasmUrl), { env: {} }), rules = instance.exports
   rules.__wasm_call_ctors?.()
   const give = size => Number(rules.blood_alloc(size, 16)), out = give(ROOM * 4)
-  return async levelUrl => {
-    const bytes = await fetchBytes(levelUrl), at = give(bytes.length); new Uint8Array(rules.memory.buffer).set(bytes, at)
+  const load = bytes => {
+    const at = give(bytes.length); new Uint8Array(rules.memory.buffer).set(bytes, at)
     const start = options => new Race(rules, at, bytes.length, out, options), trial = start({ seed: 1, people: 0, total: 1 })
     // The page draws the level the rules accepted, and never reads the file itself.
     const size = rules.race_level(trial.handle, 0, 0), room = give(size); rules.race_level(trial.handle, room, size)
     const level = JSON.parse(new TextDecoder().decode(new Uint8Array(rules.memory.buffer, room, size))); trial.close()
     return { level, start }
   }
+  return { bytes: load, url: async address => load(await fetchBytes(address)), rules, give }
 }
 
 class Race {
