@@ -1,0 +1,28 @@
+/// Playing a race again from its wishes. Online, the server and every page step the same race, so only wishes travel.
+namespace rules
+
+/// Set in a packed wish when nobody is asking for anything, so a rival's brain drives that racer for the tick. `Wish.unpack` ignores it.
+pub const AWAY: u32 = 8_388_608
+/// The bits of a packed wish that say where to run. The rest are buttons, which last for one tick.
+pub const STEER: u32 = 65535
+
+/// Makes one race stand exactly where another does, without copying the level. Both MUST be on the same one.
+/// It builds the whole race afresh, so that a new field cannot be left out by mistake. That field MUST NOT have a default.
+pub fn World.become(mut w: World, other: World) {
+    w = World {
+        level: move w.level, miles: move w.miles, gate_miles: move w.gate_miles
+        racers: other.racers.clone(), events: other.events.clone(), loose: other.loose.clone(), planks: other.planks.clone()
+        tick: other.tick, clock: other.clock, countdown: other.countdown, rng: other.rng
+        raft_d: other.raft_d.clone(), raft_v: other.raft_v.clone(), spin: other.spin.clone(), roll_d: other.roll_d.clone(), roll_v: other.roll_v.clone()
+        doors: other.doors.clone(), spent: other.spent.clone()
+    }
+}
+
+/// Plays one tick from everyone's wishes, in the order of their seats.
+pub fn World.play(mut w: World, wishes: [u32]) {
+    for i in 0..std.num.min(wishes.len(), w.racers.len()) {
+        w.racers[i].rival = wishes[i] & AWAY != 0
+        if !w.racers[i].rival { w.ask(i, wishes[i]) }
+    }
+    w.step()
+}

@@ -1,0 +1,76 @@
+namespace rules
+
+/// Wishes that nobody would type, but which are the same every time. Someone steps away now and then.
+priv fn odd_wish(tick: u32, who: u32, seed: u32) -> u32 {
+    let n = (tick / 7 * 31 + who * 17 + seed * 13) % 97
+    if n % 11 == 3 { return AWAY | Wish {}.pack() }
+    Wish { x: (n % 5).to_f32() * 0.5 - 1.0, z: -1.0, jump: n % 6 == 0 && tick % 7 == 0, shove: n % 4 == 0 && tick % 7 == 1, left: n % 9 == 0 && tick % 7 == 2, back: n == 50 }.pack()
+}
+
+priv fn everyone(tick: u32, seed: u32) -> Vec<u32> { [odd_wish(tick, who, seed) for who in 0..6u32] }
+
+/// A race with gates, rafts and everything else that moves.
+priv fn busy(seed: u32) -> World fails { BadLevel } {
+    World.new(Level.load(raw(strip(",\"gates\":[{\"x0\":-8,\"x1\":8,\"z0\":-20,\"z1\":-19,\"y\":0,\"opens\":{\"x\":0,\"z\":-15},\"bolts\":{\"x\":0,\"z\":-24}}]").replace("\"rafts\":[]", "\"rafts\":[{\"x\":0,\"z\":-30,\"y\":0,\"half_x\":2,\"half_z\":1.8,\"swing\":3,\"rate\":1,\"phase\":0}]").replace("\"spinners\":[]", "\"spinners\":[{\"x\":4,\"z\":-10,\"top\":0.6,\"half\":3,\"rate\":2}]").replace("\"rollers\":[]", "\"rollers\":[{\"x\":0,\"z\":-40,\"y\":0,\"radius\":0.5,\"half\":2,\"swing\":4,\"rate\":1}]")))?, seed, 6, 6)
+}
+
+test "a race copied part way goes on exactly like the first" (seed: u32) {
+    let a = busy(seed % 1000)?
+    let b = busy(seed % 1000 + 1)?
+    for t in 0..600u32 { a.play(everyone(t, 1)) }
+    b.become(a)
+    assert a.print() == b.print() && a.events.len() == b.events.len()
+    for t in 600..1500u32 {
+        a.play(everyone(t, 1))
+        b.play(everyone(t, 1))
+        assert a.print() == b.print()
+    }
+    assert a.clock == b.clock && a.countdown == 0
+}
+
+test "going back and playing on again leaves no trace of a wrong guess" (seed: u32) {
+    let truth = busy(seed % 1000)?
+    let agreed = busy(seed % 1000)?
+    let guess = busy(seed % 1000)?
+    for t in 0..1200u32 {
+        truth.play(everyone(t, 2))
+        // The page hears of every tick, but guesses 9 ahead with wishes that are often wrong.
+        agreed.play(everyone(t, 2))
+        guess.become(agreed)
+        for k in 0..9u32 { guess.play(everyone(t + k, 3)) }
+        assert agreed.print() == truth.print()
+    }
+    guess.become(agreed)
+    assert guess.print() == truth.print()
+}
+
+test "a race played again from its wishes ends the same" {
+    let a = busy(7)?
+    for t in 0..2400u32 { a.play(everyone(t, 4)) }
+    let b = busy(7)?
+    for t in 0..2400u32 { b.play(everyone(t, 4)) }
+    assert a.print() == b.print()
+    // One tick left out MUST show.
+    let c = busy(7)?
+    for t in 1..2400u32 { c.play(everyone(t, 4)) }
+    assert c.print() != a.print()
+}
+
+test "a rival's brain drives whoever is away, and hands back at once" {
+    let w = ready(3, 1, 1)?
+    let z = w.racers[0].z
+    for _ in 0..120 { w.play([AWAY | Wish {}.pack()]) }
+    assert w.racers[0].rival && w.racers[0].z < z - 5.0
+    let at = w.racers[0].z
+    for _ in 0..60 { w.play([Wish { z: 1.0 }.pack()]) }
+    assert !w.racers[0].rival && w.racers[0].z > at
+}
+
+test "too few or too many wishes are harmless" {
+    let w = ready(3, 2, 2)?
+    w.play([])
+    w.play([Wish { z: -1.0 }.pack() for _ in 0..40])
+    assert w.racers.len() == 2
+}
+
+test "being away means nothing to a wish itself" { assert Wish.unpack(AWAY | Wish { z: 1.0, jump: true }.pack()).pack() == Wish { z: 1.0, jump: true }.pack() }
