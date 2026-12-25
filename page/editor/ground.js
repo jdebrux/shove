@@ -22,6 +22,13 @@ export function groundAt(level, x, z, but = null) {
   return y > level.sea ? y : NONE
 }
 
+/** The floor that something would stand on at a spot, or null. Walls and huts are too tall to count. `but` leaves out some parts. */
+export function floorAt(level, x, z, but = null) {
+  let best = null
+  for (const row of PARTS) if (row.floor && (!row.sits || row.key === 'ramps')) for (const p of level[row.key] ?? []) if (rowOf(row.key, p) === row && !but?.has(p)) for (const f of row.floor(p)) if (x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1) { const y = height(f, x, z); if (y > (best?.y ?? NONE)) best = { y, part: p } }
+  return best
+}
+
 const MOST_CELLS = 220000
 /** A map of the course in small squares, for finding the way round. Rafts are drawn in the middle of their drift. */
 export function chart(level) {

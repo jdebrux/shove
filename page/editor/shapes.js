@@ -38,6 +38,8 @@ export const SLOPE = {
   lift: (p, dy) => ({ ...p, y0: tidy(p.y0 + dy), y1: tidy(p.y1 + dy) }),
   turn: (p, cx, cz) => p.turned ? { ...spinBox(p, cx, cz), turned: false } : { ...spinBox(p, cx, cz), y0: p.y1, y1: p.y0, turned: true },
 }
+/** A moving belt. It carries along z, or along x once it is turned. */
+export const BELT = { ...BOX, box: p => ({ x0: p.x0, x1: p.x1, z0: p.z0, z1: p.z1, y0: p.y, y1: p.y + 0.15 }), turn: (p, cx, cz) => ({ ...spinBox(p, cx, cz), turned: !p.turned, push: p.turned ? p.push : -p.push }) }
 /** A barrier with a pad on each side of it. */
 export const GATE = {
   ...BOX,
