@@ -32,5 +32,5 @@ export function told({ times, falls, stuck, all }) {
   if (times.length) lines.push(`It takes them about ${time(half)}. The fastest took ${time(times[0])}.`)
   const total = falls.reduce((s, f) => s + f.many, 0)
   if (total) lines.push(`They fall off most where the marks are.${total > all * 3 ? ' That is a lot of falls, so an easier jump might be more fun.' : ''}`); else lines.push('Hardly anyone fell off.')
-  return { good: !lost, text: lines.join(' '), marks: [...stuck.map(s => ({ ...s, text: `${plural(s.many, 'rival', 'rivals')} got stuck here.` })), ...falls.map(f => ({ ...f, text: `Rivals fell here ${plural(f.many, 'time', 'times')}.` }))] }
+  return { good: !lost, text: lines.join(' '), marks: [...stuck.map(s => ({ ...s, short: `${s.many} stuck`, text: `${plural(s.many, 'rival', 'rivals')} got stuck here.` })), ...falls.map(f => ({ ...f, short: plural(f.many, 'fall', 'falls'), text: `Rivals fell here ${plural(f.many, 'time', 'times')}.` }))] }
 }

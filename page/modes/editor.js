@@ -74,7 +74,7 @@ function keep() { const { level } = guest; guest = null; if (!desk) { state = 'e
 
 export default {
   id: 'make', name: 'Make', go: 'Make', css: 'modes/editor.css',
-  panel: el('div', { hidden: true }, el('p', { textContent: 'Build your own course, try it out, and send it to a friend. It is saved on this device as you go.' }), el('button', { className: 'quiet', on: pickFile }, 'Open a course from a file')),
+  panel: el('div', { hidden: true }, el('p', { textContent: 'Build your own course, try it out, and send it to a friend. It is saved on this device as you go.' }), el('button', { className: 'quiet', id: 'make-open', on: pickFile }, 'Open a course from a file')),
   ready() { mine(); const c = !link && /^my-(\w{6})-/.exec(last), was = c && store.list().find(o => o.id === c[1]); if (was) race(was) },
   start() { state === 'test' || state === 'visit' ? run() : edit() },
   /** Stops a try-out, and goes back to where it was started from. The menu has to finish opening first. */
