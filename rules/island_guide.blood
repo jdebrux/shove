@@ -17,7 +17,7 @@ pub struct Guide {
     seen: Vec<bool>
     path: Vec<Step>
     at: u64
-    /// Seconds spent on this step, and on the ground with nothing to do.
+    /// Seconds spent on this step, and left of backing away.
     long: f32
     pause: f32
     falls: u32
@@ -164,38 +164,34 @@ pub fn Trip.guide(mut t: Trip, mut w: World, mut g: Guide) {
 @derive(Copy, Eq)
 priv enum Heed { Fine, Jump, Wait }
 
-priv fn World.threat(w: World, r: Racer) -> Heed {
+/// Whether someone who keeps going as they are, `ahead` seconds from now, would meet a spinner or a barrel.
+priv fn World.meets(w: World, r: Racer, ahead: f32) -> bool {
+    let (x, z) = (r.x + r.vx * ahead, r.z + r.vz * ahead)
     for k in 0..w.level.spinners.len() {
         let s = w.level.spinners[k]
-        let (dx, dz) = (r.x - s.x, r.z - s.z)
-        let out = std.f32.hypot(dx, dz)
-        if out > s.half + 1.2 || std.f32.abs(s.top - r.y) > 2.5 { continue }
-        // Either end of the bar will do, so it comes round twice a turn.
-        let half_turn = std.f32.TAU * 0.5
-        let ahead = std.f32.rem_euclid(-(std.f32.atan2(dz, dx) + w.spin[k]) * std.f32.signum(s.rate), half_turn)
-        let wide = 0.62 / std.f32.max(1.0, out)
-        if out > s.half + 0.2 { if ahead < wide + 0.6 || ahead > half_turn - wide - 0.1 { return Heed.Wait } } else {
-            let closing = std.f32.abs(s.rate) + (dx * r.vz - dz * r.vx) / std.f32.max(1.0, out * out) * std.f32.signum(s.rate)
-            if closing > 0.2 { if (ahead - wide) / closing < 0.34 { return Heed.Jump } } else if half_turn - ahead < wide + 0.4 { return Heed.Wait }
-        }
+        let (dx, dz) = (x - s.x, z - s.z)
+        if std.f32.abs(dx) > s.half + 1.0 || std.f32.abs(dz) > s.half + 1.0 || std.f32.abs(s.top - r.y) > 2.5 { continue }
+        let (sn, cs) = std.f32.sin_cos(w.spin[k] + s.rate * ahead)
+        if std.f32.abs(dx * cs - dz * sn) < s.half + 0.15 && std.f32.abs(dx * sn + dz * cs) < 0.72 { return true }
     }
     for k in 0..w.level.rollers.len() {
         let c = w.level.rollers[k]
         let (cx, cz) = w.roller_at(k)
-        let (roll, axle, mine, side) = if c.turned { (r.z - cz, r.x - cx, r.vz, r.vx) } else { (r.x - cx, r.z - cz, r.vx, r.vz) }
-        if std.f32.abs(c.y - r.y) > 2.0 { continue }
-        let past = std.f32.abs(axle) - c.half - 0.35
-        if past > 0.15 {
-            // Coming at it from the end, a jump goes over it wherever it has rolled to.
-            let on = -side * std.f32.signum(axle)
-            if on > 4.0 && past / on < 0.24 && std.f32.abs(roll) < c.swing + 2.0 { return Heed.Jump }
-            continue
-        }
-        let gap = std.f32.abs(roll) - c.radius - 0.35
-        let closing = (w.roll_v[k] - mine) * std.f32.signum(roll)
-        if closing > 4.5 { if gap / closing < 0.3 { return Heed.Jump } } else if closing > -0.5 && gap < 1.6 { return Heed.Wait }
+        let on = w.roll_v[k] * ahead
+        let (roll, axle) = if c.turned { (z - cz - on, x - cx) } else { (x - cx - on, z - cz) }
+        if std.f32.abs(roll) < c.radius + 0.5 && std.f32.abs(axle) < c.half + 0.5 && std.f32.abs(c.y - r.y) < 2.0 { return true }
     }
-    Heed.Fine
+    false
+}
+
+/// A jump is over the top of things from 0.14 to 0.55 seconds after it starts, so that is where the meeting MUST fall.
+priv fn World.threat(w: World, r: Racer) -> Heed {
+    let first: f32 = 9.0
+    for i in 0..=22 {
+        let t = i.to_f32() * 0.04
+        if w.meets(r, t) { if first > 8.0 { first = t } } else if first < 8.0 { return if first > 0.34 { Heed.Fine } else if t <= 0.56 { Heed.Jump } else if first < 0.28 { Heed.Wait } else { Heed.Fine } }
+    }
+    if first < 0.3 { Heed.Wait } else { Heed.Fine }
 }
 
 /// How far the ground goes on in one direction, up to 3 m.
@@ -226,17 +222,25 @@ priv fn Trip.take_step(t: Trip, w: World, mut g: Guide, r: Racer) -> Wish {
     let (fx, fz) = std.f32.sin_cos(r.face)
     let facing = fx * wish.x + fz * wish.z > std.f32.hypot(wish.x, wish.z) * 0.96
     let ahead = w.floor(r.x + wish.x * 0.9, r.z + wish.z * 0.9).y - r.y
+    // Halfway up already means a slope, which needs no jump.
+    let ledge = ahead > STEP && ahead < 1.6 && std.f32.abs(w.floor(r.x + wish.x * 0.45, r.z + wish.z * 0.45).y - r.y - ahead * 0.5) > 0.12
     let lip = w.floor(r.x + wish.x * (0.3 + fast * 0.03), r.z + wish.z * (0.3 + fast * 0.03)).y - r.y
+    if r.on && ledge && s.act != Act.Perch && s.act != Act.Swing { wish.jump = true; return wish }
     match s.act {
         Act.Walk => {
-            if r.on && ahead > STEP && ahead < 1.6 { wish.jump = true }
             if r.on { match w.threat(r) {
                 Heed.Jump => { if lip > -1.0 { wish.jump = true } }
-                Heed.Wait => wish = Wish { x: wish.x * -0.15, z: wish.z * -0.15 }
+                Heed.Wait => { if g.long < 6.0 { g.pause = 0.35 } }
                 Heed.Fine => {}
             } }
+            // Backing off leaves room for a run at it.
+            if g.pause > 0.0 && r.on && !wish.jump {
+                g.pause -= DT
+                let (bx, bz) = (r.x - s.x, r.z - s.z)
+                wish = if w.floor(r.x + bx / d * 0.8, r.z + bz / d * 0.8).y < r.y - 1.0 { Wish {} } else { Wish { x: bx / d * 0.4, z: bz / d * 0.4 } }
+            }
         }
-        Act.Hop => { wish = toward(r, s.x, s.z, std.f32.clamp(d / 1.0, 0.3, 1.0)); if r.on && lip < -1.0 { wish.jump = true }; if r.on && ahead > STEP { wish.jump = true } }
+        Act.Hop => { wish = toward(r, s.x, s.z, std.f32.clamp(d / 1.0, 0.3, 1.0)); if r.on && lip < -1.0 { wish.jump = true } }
         Act.Raft => {
             let q = w.level.rafts[s.n.to_u64()]
             let air: f32 = 0.62

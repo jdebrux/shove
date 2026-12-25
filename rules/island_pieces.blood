@@ -58,7 +58,7 @@ pub fn Island.build_links(mut n: Island, mut dice: Dice) {
             Span.Path => path(mut n, f, mut dice, mut way)
             Span.Climb => climb(mut n, f, mut dice, mut way)
             Span.Stones => stones(mut n, f, mut dice, mut way)
-            Span.Ridge => ridge(mut n, f, mut dice, mut way)
+            Span.Ridge => n.links[k].back = ridge(mut n, f, mut dice, mut way)
             Span.Barrels => barrels(mut n, f, mut dice, mut way)
             Span.Rafts => rafts(mut n, f, mut dice, mut way)
             Span.Wave => wave(mut n, f, mut dice, mut way)
@@ -151,7 +151,7 @@ priv fn stones(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) {
 }
 
 /// A narrow way to a round of ground that a bar sweeps, and a narrow way on.
-priv fn ridge(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) {
+priv fn ridge(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) -> Vec<Step> {
     let y = f.top()
     let (from, to) = lead(mut n, f, y, 1.5)
     let mid = (from + to) * 0.5
@@ -159,15 +159,16 @@ priv fn ridge(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) {
     block(mut n, f, mid - 3.2, mid + 3.2, -4.0, 4.0, y, Look.Path)
     block(mut n, f, mid - 4.1, mid + 4.1, -2.9, 2.9, y, Look.Path)
     let p = f.spot(mid, 0.0)
-    n.level.spinners.push(Spinner { x: p.x, z: p.z, top: tidy(y + 1.0), half: 4.4, rate: tidy(dice.side() * (0.75 + 0.12 * n.hard.to_f32() + 0.2 * dice.roll())), angle: dice.between(0.0, 3.0) })
+    let round = dice.side()
+    n.level.spinners.push(Spinner { x: p.x, z: p.z, top: tidy(y + 1.0), half: 4.4, rate: tidy(round * (0.75 + 0.12 * n.hard.to_f32() + 0.2 * dice.roll())), angle: dice.between(0.0, 3.0) })
     if n.hard < 4 { for s in [-1.4f32, 1.4] { rail(mut n, f, from + 0.4, mid - 4.6, s, y); rail(mut n, f, mid + 4.6, to - 0.4, s, y) } }
-    let side = dice.side()
-    way.push(go(f, std.f32.max(0.5, mid - 5.2), 0.0, Act.Walk, 0))
-    way.push(go(f, mid - 1.6, side * 2.7, Act.Walk, 0))
-    way.push(go(f, mid + 1.6, side * 2.7, Act.Walk, 0))
-    way.push(go(f, std.f32.min(f.long - 0.5, mid + 5.2), 0.0, Act.Walk, 0))
+    // The good side is the one where the bar comes at you, because it is quickly jumped. On the way back that is the other side.
+    let side = -round
+    let (near, far) = (std.f32.max(0.5, mid - 5.2), std.f32.min(f.long - 0.5, mid + 5.2))
+    for (u, s) in [(near, 0.0f32), (mid - 1.6, side * 2.7), (mid + 1.6, side * 2.7), (far, 0.0)] { way.push(go(f, u, s, Act.Walk, 0)) }
     trail(mut n, f, mid - 2.4, mid + 2.4, side * 2.6, 3)
     trail(mut n, f, mid - 2.4, mid + 2.4, side * -2.6, 2)
+    [go(f, far, 0.0, Act.Walk, 0), go(f, mid + 1.6, side * -2.7, Act.Walk, 0), go(f, mid - 1.6, side * -2.7, Act.Walk, 0), go(f, near, 0.0, Act.Walk, 0)]
 }
 
 /// Barrels that roll back and forth along a causeway, or across it.
