@@ -26,7 +26,7 @@ function preview(i) {
   chosen = i; const o = offers[i]; island = made(o); show(o); game.menu(); draw()
 }
 /** The address names the island, so a reload or a friend gets the same one. */
-function show(o) { game.enter(island, `isle-${o.seed}-${o.hard}`); keep(); history.replaceState(null, '', `#trip=${o.seed}.${o.hard}`) }
+function show(o) { game.enter(island, `isle-${o.seed}-${o.hard}`); keep(); try { history.replaceState(null, '', `#trip=${o.seed}.${o.hard}`) } catch {} }
 /** The page remembers the last course raced on, and an island is not one. */
 function keep() { if (home) try { localStorage.pierPick = JSON.stringify({ ...game.pick, course: home.course, place: home.place, scheme: home.scheme }) } catch {} }
 
