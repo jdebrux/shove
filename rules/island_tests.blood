@@ -1,0 +1,168 @@
+namespace rules
+
+priv fn shaped(n: Island) -> str { std.json.encode<Island>(n) }
+
+/// Sets off for an island as the page does, by way of the island's own text.
+priv fn set_off(seed: u32, hard: u32, gear: Gear) -> (World, Trip) fails { BadLevel } {
+    let n = Island.make(seed, hard)
+    let level = Level.load(raw(std.json.encode<Level>(n.level)))?
+    let w = World.new(move level, seed, 1, 1 + n.lairs.len().to_u32())
+    let t = Trip.start(move n, mut w, gear)
+    (move w, move t)
+}
+
+/// Puts the player somewhere, standing still.
+priv fn put(mut w: World, x: f32, y: f32, z: f32) { let r = w.racers[0]; r.x = x; r.y = y; r.z = z; r.vx = 0.0; r.vy = 0.0; r.vz = 0.0; r.on = true; r.stun = 0.0; r.safe = 0.0; r.out = 0.0; w.racers[0] = r }
+priv fn count(t: Trip, at: Where) -> u64 { let n: u64 = 0; for p in t.pieces { if p.at == at { n += 1 } }; n }
+priv fn linger(mut t: Trip, mut w: World, ticks: u32) { for _ in 0..ticks { t.step(mut w) } }
+
+test "a seed and a hardness always make the same island" {
+    for hard in 1u32..=HARDEST {
+        for seed in 1u32..=12 {
+            let n = Island.make(seed, hard)
+            assert shaped(n) == shaped(Island.make(seed, hard))
+            assert n.shape == Island.outline(seed, hard)
+            let text = std.json.encode<Level>(n.level)
+            assert std.json.encode<Level>(Level.load(raw(text))?) == text
+        }
+    }
+    assert shaped(Island.make(1, 1)) != shaped(Island.make(2, 1)) && shaped(Island.make(1, 1)) != shaped(Island.make(1, 2))
+}
+
+test "the tide rises in three steps and stays where the page is told" {
+    let n = Island.make(5, 3)
+    assert n.water(0.0) == WATERS[0] && n.water(n.rises[0]) == WATERS[0]
+    for i in 0..3 { assert std.f32.abs(n.water(n.rises[i] + RISING) - WATERS[i + 1]) < 0.001 }
+    // Each step covers one more kind of ground, and nothing else.
+    assert n.dry(FLATS) < n.rises[0] + RISING && n.dry(SHELF) > n.rises[1] && n.dry(SHELF) < n.rises[1] + RISING
+    assert n.dry(SHORE) > n.rises[2] && n.dry(SHORE + 0.6) > 9999.0
+}
+
+test "a piece goes from the ground to the stash once, and only from the boat" {
+    let (w, t) = set_off(3, 2, Gear.Plank)?
+    let f = t.pieces[0]
+    let stash = Stash {}
+    put(mut w, f.x, f.y, f.z)
+    t.step(mut w)
+    assert t.haul() == 1 && t.pieces[0].at == Where.Haul && count(t, Where.Lying) == t.pieces.len() - 1
+    assert t.bank(mut stash).is_none() && stash.loot.len() == 0
+    put(mut w, t.island.boat.x, SHORE, t.island.boat.z)
+    linger(mut t, mut w, 60)
+    assert t.over == Over.No
+    linger(mut t, mut w, 60)
+    assert t.over == Over.Back
+    assert t.bank(mut stash) == .Some(1) && stash.loot.len() == 1 && stash.loot[0].quirk == f.quirk && stash.loot[0].seed == f.seed && stash.hauls == 1
+    assert t.bank(mut stash).is_none() && stash.loot.len() == 1 && stash.hauls == 1
+}
+
+test "the last tide takes the haul and leaves the gear" {
+    let (w, t) = set_off(4, 1, Gear.Grapple)?
+    put(mut w, t.pieces[0].x, t.pieces[0].y, t.pieces[0].z)
+    t.step(mut w)
+    t.coins = 9
+    assert t.haul() == 1
+    t.clock = (t.island.rises[2] * 60.0).to_u32()
+    linger(mut t, mut w, 700)
+    assert t.over == Over.Caught && t.haul() == 0 && t.coins == 0 && count(t, Where.Gone) == t.pieces.len()
+    let stash = Stash {}
+    assert t.bank(mut stash).is_none() && stash.loot.len() == 0 && stash.coins == 0
+    assert w.racers[0].pack[0].gear == Gear.Grapple && w.racers[0].pack[0].owner == 0
+}
+
+test "full hands swap the plainest piece for a stranger one" {
+    let (w, t) = set_off(6, 4, Gear.Plank)?
+    for k in 0..3 { t.pieces[k].at = Where.Haul; t.pieces[k].since = k.to_u32() + 1; t.pieces[k].quirk = Quirk.Loyal }
+    t.pieces[1].quirk = Quirk.Plain
+    t.pieces[3].quirk = Quirk.Plain
+    let (a, b) = (t.pieces[3], t.pieces[4])
+    put(mut w, a.x, a.y, a.z)
+    t.step(mut w)
+    assert t.haul() == MOST_HAUL && t.pieces[3].at == Where.Lying
+    t.pieces[4].quirk = Quirk.Cursed
+    put(mut w, b.x, b.y, b.z)
+    t.step(mut w)
+    assert t.haul() == MOST_HAUL && t.pieces[4].at == Where.Haul && t.pieces[1].at == Where.Loose
+}
+
+test "a robbed piece is held by one pest, and a shove gets it back" {
+    let (w, t) = set_off(8, 3, Gear.Plank)?
+    let q = t.pests[0].who.to_u64()
+    t.pieces[0].at = Where.Loose
+    t.pieces[0].by = 0
+    t.pieces[0].age = 1.0
+    let r = w.racers[q]
+    let p = t.pieces[0]
+    p.x = r.x
+    p.y = r.y
+    p.z = r.z
+    t.pieces[0] = p
+    // Far enough away to leave the pest alone with it.
+    put(mut w, 0.0, SHORE, 28.0)
+    for _ in 0..30 { if t.pieces[0].at == Where.Loose { t.step(mut w) } }
+    assert t.pieces[0].at == Where.Held && t.robbed == 1 && t.haul() == 0
+    let by = t.pieces[0].by.to_u64()
+    let holders: u32 = 0
+    for o in t.pests { if o.holds == 1 { holders += 1 } }
+    assert holders == 1
+    let o = w.racers[by]
+    put(mut w, o.x - 1.1, o.y, o.z)
+    w.racers[0].face = std.f32.TAU / 4.0
+    w.racers[0].wish = Wish { shove: true }
+    linger(mut t, mut w, 2)
+    assert t.pieces[0].at != Where.Held && t.pests[by - 1].holds == 0
+}
+
+test "what the sea takes goes back to where it was, or is gone if that is under water" {
+    let (w, t) = set_off(2, 2, Gear.Plank)?
+    let low: Option<u64> = .None
+    for k in 0..t.pieces.len() { if t.island.finds[k].y < SHELF { low = .Some(k) } }
+    t.pieces[0].at = Where.Loose
+    t.pieces[0].x = 500.0
+    t.pieces[0].y = -9.0
+    t.step(mut w)
+    assert t.pieces[0].at == Where.Lying && t.pieces[0].x == t.island.finds[0].x
+    if low is .Some(k) {
+        t.clock = ((t.island.rises[1] + RISING) * 60.0).to_u32()
+        linger(mut t, mut w, 2)
+        assert t.pieces[k].at == Where.Gone
+    }
+}
+
+test "more hauls open harder islands, and the three on offer differ" {
+    let s = Stash {}
+    assert s.reach() == 1 && s.until() == 2
+    s.hauls = 3
+    assert s.reach() == 2 && s.until() == 1
+    s.hauls = 40
+    assert s.reach() == HARDEST && s.until() == 0
+    for seed in 1u32..=60 {
+        let o = s.offers(seed)
+        assert o.len() == 3 && o[2].hard == HARDEST && o[0].hard < HARDEST
+        let (a, b, c) = (Island.outline(o[0].seed, o[0].hard), Island.outline(o[1].seed, o[1].hard), Island.outline(o[2].seed, o[2].hard))
+        assert a != b && b != c && a != c
+    }
+    for seed in 1u32..=60 { for o in (Stash {}).offers(seed) { assert o.hard == 1 } }
+}
+
+test "what can be saved from a broken stash is saved, and nothing is saved twice" {
+    let text = "{\"version\":1,\"coins\":31,\"next\":9,\"hauls\":4,\"loot\":[{\"id\":1,\"gear\":\"Plank\",\"quirk\":\"Long\",\"seed\":7},{\"id\":1,\"gear\":\"Plank\",\"quirk\":\"Long\",\"seed\":7},{\"id\":2,\"gear\":\"Grapple\",\"quirk\":\"Long\"},{\"id\":3,\"gear\":\"Grapple\",\"quirk\":\"Sticky\",\"seed\":8},{\"id\":4,\"ge"
+    let s = Stash.rescue(raw(text))
+    assert s.coins == 31 && s.hauls == 4 && s.loot.len() == 2 && s.loot[0].quirk == Quirk.Long && s.loot[1].seed == 8
+    let again = Stash.load(raw(std.json.encode<Stash>(s)))?
+    assert again.loot.len() == 2
+    assert Stash.rescue(raw("nonsense")).loot.len() == 0 && Stash.rescue(raw("")).coins == 0 && Stash.rescue(raw("{\"coins\":99999999999999999999}")).coins == 0
+}
+
+test "a world copied in the middle of a trip goes on the same way" {
+    let (w, t) = set_off(11, 3, Gear.Plank)?
+    let g = Guide.new(1)
+    for _ in 0..2400 { t.guide(mut w, mut g); t.step(mut w) }
+    t.clock = ((t.island.rises[0] + 5.0) * 60.0).to_u32()
+    t.step(mut w)
+    let n = Island.make(11, 3)
+    let copy = World.new(Level.load(raw(std.json.encode<Level>(n.level)))?, 11, 1, 1 + n.lairs.len().to_u32())
+    copy.become(w)
+    assert copy.roam && copy.level.sea == w.level.sea && copy.print() == w.print()
+    for _ in 0..120 { copy.step(); w.step() }
+    assert copy.print() == w.print()
+}
