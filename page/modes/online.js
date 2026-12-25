@@ -143,6 +143,8 @@ export default {
     const seat = saved(); if (seat) { game.use('online'); say('Going back to your room…'); meet(r => r.back(seat.code, seat.secret)) }
     // The big button's words depend on the room, so they are put right whenever this mode is chosen.
     new MutationObserver(() => { if (!panel.hidden) show(); else $('play').disabled = false }).observe(panel, { attributes: true, attributeFilter: ['hidden'] }); show()
+    // The page lets go of the big button in its first frame, even for a guest who has to wait.
+    requestAnimationFrame(() => requestAnimationFrame(show))
   },
   link(name, value) {
     if (name !== 'room') return false

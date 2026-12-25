@@ -21,7 +21,7 @@ export async function open(options = { viewport: { width: 1280, height: 720 } },
   await page.goto(from + at); await ready(page).catch(e => { throw new Error(`the page never started: ${wrong.join(' | ') || e.message}`) })
   return { page, wrong, snap: n => page.screenshot({ path: `${shots}/${n}.jpg`, type: 'jpeg', quality: 88 }), me: () => page.evaluate(() => ({ ...shove.race.racers[0], clock: shove.race.clock, countdown: shove.race.countdown, tick: shove.race.tick })) }
 }
-export const ready = page => page.waitForFunction(() => !document.getElementById('play').disabled, null, { timeout: 10000 })
+export const ready = page => page.waitForFunction(() => globalThis.shove && !document.getElementById('load'), null, { timeout: 10000 })
 // Rivals who stand still, so that nobody shoves the player while a check is pressing buttons.
 export const alone = page => page.evaluate(() => shove.race.racers.forEach((r, i) => i && shove.race.auto(i, false)))
 export const go = page => page.waitForFunction(() => shove.race.clock > 0, null, { timeout: 8000 })
