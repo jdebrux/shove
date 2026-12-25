@@ -16,6 +16,7 @@ async function tour(course, spots, options) {
     const line = await page.evaluate(() => { const box = document.getElementById('progress'), r = box.getBoundingClientRect(), all = [...box.querySelectorAll('svg:not(.flag)')].map(s => { const b = s.getBoundingClientRect(); return { x: b.x, right: b.right, y: b.y + b.height / 2 } }); return { seen: box.checkVisibility(), me: (r.bottom - all[0].y) / r.height, all, low: r.bottom, high: r.top, true: shove.race.racers[0].along } })
     assert.ok(line.seen && line.all.length === 6 && line.me > was, `the line moves on at ${stretch}`); assert.ok(line.all.every(m => m.x >= 0 && m.right < (options ? 200 : 260) && m.y > line.high - 4 && m.y < line.low + 4), 'everyone is on it'); was = line.me
   }
+  await page.evaluate(() => { const { race } = shove, me = race.racers[0], { long } = document.getElementById('progress'); for (let i = 0; i < 18000 && me.along < long - 8; i++) race.step() })
   await page.waitForSelector('#end:not([hidden])', { timeout: 60000 }); await page.waitForTimeout(300); await snap(name + '-end')
   const seconds = +/^([\d.]+) seconds/.exec(await page.textContent('#sum'))[1]; assert.ok(seconds > 80 && seconds < 200, `${seconds} s`)
   await page.click('#change'); assert.ok(await page.evaluate(() => document.getElementById('progress').hidden)); assert.deepEqual(wrong, [])

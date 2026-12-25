@@ -12,7 +12,20 @@ export default {
         await shove.travel(id, { place }); const { level } = shove.course, { view, race } = shove, moving = new Set([...view.rafts, ...view.spinners, ...view.rollers, ...view.poppers, ...view.gates.flatMap(g => g.parts)]), where = `${id} in ${place}`, bad = []
         view.root.updateMatrixWorld(true)
         const still = []; view.root.traverse(o => { let up = o; while (up && !moving.has(up)) up = up.parent; if (o.isMesh && !up) still.push(o) })
-        const hit = (from, way, far) => { ray.set(new T.Vector3(...from), way); ray.far = far; return ray.intersectObjects(still, false)[0]?.distance ?? Infinity }
+        // Triangles by 4 m square, because these scenes are too big to try every one against every ray.
+        const cells = new Map(), key = v => Math.floor(v / 4), x0 = Math.min(...level.blocks.map(b => b.x0)) - 12, x1 = Math.max(...level.blocks.map(b => b.x1)) + 12, z0 = Math.min(...level.blocks.map(b => b.z0)) - 12, z1 = Math.max(...level.blocks.map(b => b.z1)) + 12
+        for (const o of still) {
+          const p = o.geometry.attributes.position, v = i => new T.Vector3().fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld), both = o.material.side === T.DoubleSide, index = o.geometry.index, count = index?.count ?? p.count
+          for (let i = 0; i < count; i += 3) {
+            const [a, b, c] = [0, 1, 2].map(j => v(index ? index.getX(i + j) : i + j)), l = Math.max(x0, Math.min(a.x, b.x, c.x)), r = Math.min(x1, Math.max(a.x, b.x, c.x)), n = Math.max(z0, Math.min(a.z, b.z, c.z)), f = Math.min(z1, Math.max(a.z, b.z, c.z))
+            for (let x = key(l); x <= key(r); x++) for (let z = key(n); z <= key(f); z++) { const k = x + ',' + z; cells.has(k) || cells.set(k, []); cells.get(k).push([a, b, c, !both]) }
+          }
+        }
+        const to = new T.Vector3(), hit = (from, way, far) => {
+          ray.set(new T.Vector3(...from), way); let best = Infinity; const [ex, ez] = [from[0] + way.x * far, from[2] + way.z * far]
+          for (let x = key(Math.min(from[0], ex)); x <= key(Math.max(from[0], ex)); x++) for (let z = key(Math.min(from[2], ez)); z <= key(Math.max(from[2], ez)); z++) for (const t of cells.get(x + ',' + z) ?? []) if (ray.ray.intersectTriangle(...t, to)) best = Math.min(best, to.distanceTo(ray.ray.origin))
+          return best <= far ? best : Infinity
+        }
         let n = 7; const roll = () => (n = n * 48271 % 2147483647) / 2147483647
         let ground = 0, gaps = 0
         for (let i = 0; i < 4000 && ground + gaps < 260; i++) {

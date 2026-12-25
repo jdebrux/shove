@@ -13,8 +13,8 @@ for (const f of fs.readdirSync(folder).sort()) for (const [name, check] of Objec
   checks[name] = check
 }
 // These start first, so that nothing is left waiting for them at the end.
-const LONG = ['finish', 'second', 'gates']
-const want = process.argv[2]?.split(',') ?? Object.keys(checks).filter(n => n !== 'cost').sort((a, b) => LONG.includes(b) - LONG.includes(a)); let bad = 0
+const LONG = ['finish', 'gates', 'second', 'toys', 'station', 'match', 'phone-toys', 'phone-station']
+const want = process.argv[2]?.split(',') ?? [...LONG, ...Object.keys(checks).filter(n => n !== 'cost' && !LONG.includes(n))]; let bad = 0
 // Six at a time. With more, a busy machine lets hazards move on between one key press and the next.
 const run = n => opened.run([], async () => { try { await checks[n](); console.log('ok  ', n) } catch (e) { bad++; console.log('FAIL', n, e.message.slice(0, 500)) } finally { await Promise.all(opened.getStore().map(c => c.close())) } })
 // A page that cannot start would make every check wait in turn, so that is found out first.
