@@ -1,0 +1,68 @@
+/// `online SITE PORT [ADDRESS] [TICKS]` serves a built page and runs its races, for this computer only.
+/// ADDRESS is where people reach it, if something in between passes it on. TICKS is how many to run a second, for tests.
+namespace server
+
+/// 127.0.0.1. Nothing outside this computer can reach it.
+const LOOPBACK: u32 = 2_130_706_433
+const LISTENER: u64 = 0
+/// After a stall, such as the computer sleeping, only this many ticks are made up.
+const MOST_LATE: u64 = 6
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    let args = std.os.args()
+    if args.len() < 2 { std.sys.Stdio.eprintln("online SITE PORT [ADDRESS] [TICKS]"); return 2 }
+    let port = std.num.parse_u16(args[1]) ?? 0
+    let rate = if args.len() > 3 { std.num.clamp(std.num.parse_u64(args[3]) ?? 60, 1, 1000) } else { 60 }
+    let site = try { Site.load(args[0])? } catch { std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("Could not read ${args[0]} ($path). Run ./build.sh first."); return 1 } }
+    if site.courses.len() == 0 { std.sys.Stdio.eprintln("There are no courses in ${args[0]}."); return 1 }
+    try { serve(move site, port, if args.len() > 2 { args[2].clone() } else { "" }, rate)? } catch { std.sys.IoError { path, .. } => std.sys.Stdio.eprintln("Port ${args[1]} is not free, or the connection was lost. ($path)") }
+    1
+}
+
+priv fn serve(move site: Site, port: u16, address: str, rate: u64) needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(LOOPBACK), port), std.sys.ListenOptions {})?
+    let fd = std.os.into_raw(move listener)
+    let door = std.os.from_raw(fd)
+    let at = std.sys.Net.local_port(door) ?? port
+    std.sys.Net.set_nonblocking(door, true) ?? ()
+    let _ = std.os.into_raw(move door)
+    let homes: Vec<str> = ["http://127.0.0.1:$at", "http://localhost:$at"]
+    if address != "" { homes.push(address.clone()) }
+    let s = Server { site: move site, homes: move homes }
+    let poll = std.sys.Poll.open()?
+    std.sys.Poll.register(mut poll, fd, std.sys.Token { raw: LISTENER }, std.sys.Interest.of(.Readable))?
+    std.sys.Stdio.write_out("Race your friends at http://127.0.0.1:$at/#room\n") ?? ()
+    let ready = Vec.with_capacity<std.sys.PollEvent>(std.sys.POLL_BATCH)
+    let every: u64 = 1_000_000_000 / rate
+    let next = std.sys.Clock.now()
+    let tidied: u64 = 0
+    while true {
+        let racing = s.racing()
+        let now = std.sys.Clock.now()
+        let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if !racing { TIDY * 1_000_000 } else if next > now { next - now } else { 0 }))?
+        now = std.sys.Clock.now()
+        let ms = now / 1_000_000
+        for k in 0..ready.len() {
+            let e = ready[k]
+            if e.token.raw == LISTENER { welcome_all(mut s, mut poll, fd, ms) } else { s.ready(mut poll, e.token, e.readable || e.hangup || e.error, ms) }
+        }
+        s.spread(mut poll, ms)
+        if !racing || now > next + every * MOST_LATE { next = std.num.max(next, now) }
+        while s.racing() && next <= now { s.tick(mut poll, ms); next += every }
+        if ms >= tidied + TIDY { s.tidy(mut poll, ms); s.spread(mut poll, ms); tidied = ms }
+    }
+}
+
+/// Lets in whoever is waiting, but only so many at once, so that a flood of them cannot hold up a race.
+priv fn welcome_all(mut s: Server, mut poll: std.sys.Poller, fd: i32, now: u64) needs { std.sys.Net, std.sys.Poll } {
+    for _ in 0..32 {
+        let door = std.os.from_raw(fd)
+        let full = false
+        let guest: Option<std.os.Fd> = try { .Some(std.sys.Net.accept_nonblocking(door)?) } catch { std.sys.IoError { kind, .. } => { full = !(kind is .WouldBlock); .None } }
+        let _ = std.os.into_raw(move door)
+        match move guest {
+            .Some(g) => { s.admit(mut poll, std.os.into_raw(move g), now) }
+            .None => { if full { s.spare(mut poll, now) }; return }
+        }
+    }
+}

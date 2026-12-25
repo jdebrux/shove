@@ -1,0 +1,271 @@
+/// One room of friends: who is in it, what they picked, and the race they are running.
+/// Nothing here knows about sockets. Times are in milliseconds, and always come from outside.
+namespace server
+
+pub const SEATS: u64 = 6
+pub const NOBODY: u32 = 4_294_967_295
+/// How long a seat is kept for someone who dropped out, and how long before somebody else leads.
+pub const KEPT: u64 = 120_000
+const LEADERLESS: u64 = 5000
+
+/// Letters that neither look nor sound much like each other. A code is 8 of them.
+const LETTERS: str = "ABCDEFGHJKMNPRSTWXYZ"
+pub const CODE: u64 = 8
+pub const SECRET: u64 = 16
+
+/// Marks in the tape. Any smaller number says which seats have a new wish this tick, one bit each.
+pub const PRINTED: u8 = 128
+pub const OVER: u8 = 129
+/// Ticks between fingerprints.
+const PRINTS: u32 = 60
+/// Someone who has sent nothing for this many ticks is driven by a rival's brain.
+const QUIET: u32 = 90
+/// Wishes for ticks further ahead than this are nonsense.
+const AHEAD: u32 = 90
+/// Ticks the rest have to finish after the first person does, and the most that any race lasts.
+const LAST_CALL: u32 = 5400
+const LONGEST: u32 = 36000
+
+@derive(Copy)
+pub struct Wished { pub tick: u32, pub wish: u32 }
+
+/// A place in the room, and so an animal. It belongs to whoever knows its secret.
+pub struct Seat {
+    pub taken: bool = false
+    /// The connection they are on, or NOBODY while they are away.
+    pub conn: u32 = NOBODY
+    pub secret: [u8; 16] = [0; 16]
+    /// When they came in, counting up, and when they were last here.
+    pub order: u32 = 0, pub seen: u64 = 0
+    pub gear: u8 = 1
+    /// Wishes that are not due yet, the newest tick wished for, and the tick when one last came.
+    pub wishes: Vec<Wished> = [], pub newest: u32 = 0, pub heard: u32 = 0
+    pub steer: u32 = 0
+    /// How many ticks early the newest wish was, and whether the page has been told.
+    pub early: i32 = 0, pub fresh: bool = false
+}
+
+pub struct Room {
+    pub live: bool = true
+    pub code: [u8; 8]
+    pub seats: Vec<Seat>
+    /// The seat that chooses the course and starts the race.
+    pub lead: u64 = 0
+    /// Its number in the server's list.
+    pub course: u64
+    /// Goes up when there is something to tell everyone, and how far the telling has got.
+    pub news: u32 = 1, pub told: u32 = 0
+    joined: u32 = 0
+    /// How many races there have been, and what the last one started from.
+    pub races: u32 = 0, pub raced: u64 = 0, pub seed: u32 = 0, pub gear: [u8; 6] = [1; 6]
+    /// The race being run, or nothing.
+    pub race: Vec<rules.World> = []
+    /// Everyone's wishes since it started, which is all it takes to run it again.
+    pub tape: std.bytes.Bytes
+    was: [u32; 6] = [0; 6]
+    /// The tick when the first person finished.
+    won: u32 = 0
+}
+
+/// Turns random bytes into a code. It uses only as many as it needs, and says nothing if they run out.
+pub fn code_from(random: [u8]) -> Option<[u8; 8]> {
+    let code: [u8; 8] = [0; 8]
+    let n: u64 = 0
+    for b in random {
+        // Taking every byte would make the first few letters more likely.
+        if b.to_u64() >= 256 / LETTERS.len() * LETTERS.len() { continue }
+        code[n] = LETTERS.byte(b.to_u64() % LETTERS.len())
+        n += 1
+        if n == CODE { return .Some(code) }
+    }
+    .None
+}
+
+pub fn Room.new(code: [u8; 8], course: u64) -> Room {
+    Room { code, course, seats: [Seat {} for _ in 0..SEATS], tape: std.bytes.Bytes.new() }
+}
+
+pub fn Room.racing(r: Room) -> bool { r.race.len() > 0 }
+pub fn Room.here(r: Room, i: u64) -> bool { r.seats[i].taken && r.seats[i].conn != NOBODY }
+
+/// Gives a newcomer the first free seat, or nothing if the room is full. In a race, they take over from the rival in it.
+pub fn Room.sit(mut r: Room, conn: u32, gear: u8, secret: [u8; 16], now: u64) -> Option<u64> {
+    for i in 0..SEATS {
+        if r.seats[i].taken { continue }
+        r.joined += 1
+        r.seats[i] = Seat { taken: true, conn, secret, order: r.joined, seen: now, gear, steer: still() }
+        r.pass_on(now)
+        r.news += 1
+        return .Some(i)
+    }
+    .None
+}
+
+/// Finds the seat that a secret opens.
+pub fn Room.seat_of(r: Room, secret: [u8]) -> Option<u64> {
+    for i in 0..SEATS { if r.seats[i].taken && std.crypto.ct_eq(r.seats[i].secret, secret) { return .Some(i) } }
+    .None
+}
+
+/// Puts someone back in their own seat, on a new connection.
+pub fn Room.back(mut r: Room, i: u64, conn: u32, now: u64) {
+    r.seats[i].conn = conn
+    r.seats[i].seen = now
+    r.pass_on(now)
+    r.news += 1
+}
+
+/// Someone's connection has gone. Their seat is kept for a while.
+pub fn Room.drop(mut r: Room, i: u64, now: u64) {
+    r.seats[i].conn = NOBODY
+    r.seats[i].seen = now
+    r.news += 1
+}
+
+/// Someone left on purpose.
+pub fn Room.leave(mut r: Room, i: u64, now: u64) {
+    r.seats[i] = Seat {}
+    r.pass_on(now)
+    r.news += 1
+}
+
+/// Gives up seats that nobody came back for, and ends the room once it is empty.
+pub fn Room.tidy(mut r: Room, now: u64) {
+    for i in 0..SEATS { if r.seats[i].taken && r.seats[i].conn == NOBODY && now >= r.seats[i].seen + KEPT { r.leave(i, now) } }
+    r.pass_on(now)
+    for s in r.seats { if s.taken { return } }
+    r.live = false
+}
+
+/// Hands the lead to whoever has been here longest, once the leader has gone.
+priv fn Room.pass_on(mut r: Room, now: u64) {
+    if r.here(r.lead) || (r.seats[r.lead].taken && now < r.seats[r.lead].seen + LEADERLESS) { return }
+    let next = SEATS
+    for i in 0..SEATS { if r.here(i) && (next == SEATS || r.seats[i].order < r.seats[next].order) { next = i } }
+    if next < SEATS { r.lead = next; r.news += 1 }
+}
+
+pub fn Room.pick(mut r: Room, i: u64, gear: u8) {
+    r.seats[i].gear = gear
+    r.news += 1
+}
+
+/// Only the leader can do this. Anyone else MUST be ignored.
+pub fn Room.choose(mut r: Room, i: u64, course: u64) {
+    if i != r.lead { return }
+    r.course = course
+    r.news += 1
+}
+
+/// Whether someone is still running, and driving themselves.
+priv fn Room.busy(r: Room, i: u64) -> bool { r.racing() && r.here(i) && r.was[i] & rules.AWAY == 0 && r.race[0].racers[i].finish == 0 }
+
+/// Whether this seat may start a race now.
+pub fn Room.may_start(r: Room, i: u64) -> bool {
+    if i != r.lead { return false }
+    for k in 0..SEATS { if r.busy(k) { return false } }
+    true
+}
+
+/// Starts a race on the chosen course. Everyone starts level, whether they are a person or a rival.
+pub fn Room.start(mut r: Room, move level: rules.Level, seed: u32) {
+    let w = rules.World.new(move level, seed, SEATS.to_u32(), SEATS.to_u32())
+    for i in 0..SEATS {
+        r.gear[i] = if r.seats[i].taken { r.seats[i].gear } else { 1 + ((seed.to_u64() + i) % 2).to_u8() }
+        w.equip(i, if r.gear[i] == 2 { rules.Gear.Grapple } else { rules.Gear.Plank })
+        r.was[i] = still()
+        r.forget(i)
+    }
+    r.race = []
+    r.race.push(move w)
+    r.races += 1
+    r.raced = r.course
+    r.seed = seed
+    r.won = 0
+    r.tape = std.bytes.Bytes.new()
+    r.news += 1
+}
+
+/// Forgets what someone wished for, because they are about to start counting ticks afresh.
+pub fn Room.forget(mut r: Room, i: u64) {
+    r.seats[i].wishes.clear()
+    r.seats[i].newest = 0
+    r.seats[i].heard = if r.racing() { r.race[0].tick } else { 0 }
+    r.seats[i].steer = still()
+}
+
+/// Takes a wish for a tick that is on its way. One that comes too late is used as soon as it can be.
+pub fn Room.wish(mut r: Room, i: u64, race: u8, tick: u32, wish: u32) {
+    if !r.racing() || race != (r.races % 256).to_u8() { return }
+    let now = r.race[0].tick
+    if tick <= r.seats[i].newest || tick > now + AHEAD { return }
+    r.seats[i].newest = tick
+    r.seats[i].heard = now
+    r.seats[i].early = tick.to_i32() - now.to_i32() - 1
+    r.seats[i].fresh = true
+    r.seats[i].wishes.push(Wished { tick, wish })
+}
+
+/// What a seat wants this tick: the newest direction that is due, and every button pressed on the way to it.
+priv fn Seat.next(mut s: Seat, tick: u32) -> u32 {
+    let press: u32 = 0
+    let used: u64 = 0
+    for w in s.wishes {
+        if w.tick > tick { break }
+        s.steer = w.wish & rules.STEER
+        press |= w.wish & 0x1f0000
+        used += 1
+    }
+    s.wishes.drop_front(used)
+    if s.conn == NOBODY || tick > s.heard + QUIET { return rules.AWAY | still() }
+    s.steer | press
+}
+
+/// Runs the race for one tick, and writes it on the tape.
+pub fn Room.tick(mut r: Room) {
+    if !r.racing() { return }
+    let tick = r.race[0].tick + 1
+    let now: [u32; 6] = [0; 6]
+    let mask: u32 = 0
+    for i in 0..SEATS {
+        now[i] = r.seats[i].next(tick)
+        if now[i] != r.was[i] { mask |= 1u32 << i.to_u32() }
+        r.was[i] = now[i] & (rules.AWAY | rules.STEER)
+    }
+    r.tape.push_byte(mask.to_u8())
+    for i in 0..SEATS { if mask & 1u32 << i.to_u32() != 0 { r.tape.push_u24_le(now[i]) } }
+    r.race[0].play(now)
+    if tick % PRINTS == 0 { r.tape.push_byte(PRINTED); r.tape.push_u32_le(r.race[0].print()) }
+    if r.decided(tick) {
+        r.tape.push_byte(OVER)
+        r.race = []
+        r.news += 1
+    }
+}
+
+/// A race is over when everyone here has finished. Nobody waits for ever for the last one.
+priv fn Room.decided(mut r: Room, tick: u32) -> bool {
+    let here: u64 = 0
+    let done: u64 = 0
+    for i in 0..SEATS {
+        let finish = r.race[0].racers[i].finish
+        if r.seats[i].taken && finish > 0 && r.won == 0 { r.won = tick }
+        if r.here(i) { here += 1; if finish > 0 { done += 1 } }
+    }
+    (here > 0 && done == here) || (r.won > 0 && tick >= r.won + LAST_CALL) || tick >= LONGEST
+}
+
+/// Where the last whole tick within `most` bytes ends, reading the tape from `at`.
+pub fn cut(tape: std.bytes.Bytes, at: u64, most: u64) -> u64 {
+    let end = at
+    while end < tape.len() {
+        let mark = tape.byte(end)
+        let long: u64 = if mark == PRINTED { 5 } else if mark == OVER { 1 } else { 1 + 3 * std.u8.popcount(mark).to_u64() }
+        if end + long - at > most { break }
+        end += long
+    }
+    end
+}
+
+/// Standing still, with no buttons pressed.
+pub fn still() -> u32 { rules.Wish {}.pack() }

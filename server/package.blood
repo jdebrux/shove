@@ -1,0 +1,7 @@
+/// The race server: rooms of friends, and the clock they share. It also serves the page.
+Package {
+    name: "server"
+    entry: "server.main"
+    caps: [.Stdio, .Fs, .Env, .Net, .Clock, .Random]
+    deps: [Dep { name: "rules" }]
+}

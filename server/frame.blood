@@ -1,0 +1,70 @@
+/// Reading what arrives: the head of one HTTP request, or WebSocket messages. Every byte of it may be hostile.
+namespace server
+
+/// The most bytes in the head of a request, and in one message.
+pub const MOST_HEAD: u64 = 8192
+pub const MOST_MESSAGE: u64 = 64
+
+/// What a browser asked for. The last three are empty unless it sent them.
+pub struct Ask { pub path: str, pub upgrade: bool, pub host: str = "", pub origin: str = "", pub key: str = "" }
+
+pub enum Head { More, Bad, Whole { ask: Ask, end: u64 } }
+
+/// Reads the head of a request. Only plain GET requests are understood, because the page needs nothing else.
+pub fn read_head(rx: [u8]) -> Head {
+    let end = std.bytes.find(rx, 0, rx.len(), b"\r\n\r\n")
+    if end == rx.len() { return if rx.len() >= MOST_HEAD { .Bad } else { .More } }
+    let text = try { std.bytes.to_str(rx[0..end])? } catch { std.Malformed { .. } => return .Bad }
+    let lines = text.split("\r\n")
+    let first = lines[0].split(" ")
+    if first.len() != 3 || first[0] != "GET" || first[2] != "HTTP/1.1" || !first[1].starts_with("/") { return .Bad }
+    let ask = Ask { path: first[1].split("?")[0].clone(), upgrade: false }
+    for i in 1..lines.len() {
+        let pair = try { lines[i].split_once(":")? } catch { std.NotFound {} => return .Bad }
+        let name = pair.before.lower()
+        let value = pair.after.trim()
+        if name == "content-length" && value != "0" || name == "transfer-encoding" { return .Bad }
+        if name == "upgrade" { ask.upgrade = value.lower() == "websocket" }
+        // Sent twice, these could mean one thing here and another to whatever stands in front.
+        if name == "host" { if ask.host != "" { return .Bad }; ask.host = value.clone() }
+        if name == "origin" { if ask.origin != "" { return .Bad }; ask.origin = value.clone() }
+        if name == "sec-websocket-key" { if ask.key != "" { return .Bad }; ask.key = value.clone() }
+    }
+    .Whole { ask: move ask, end: end + 4 }
+}
+
+/// What a server MUST answer to prove that it speaks WebSocket.
+pub fn accept_key(key: str) -> str {
+    let h = std.crypto.Sha1.new()
+    h.update(key)
+    h.update("258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+    std.enc.base64_str(h.finish(), std.enc.Base64.Standard)
+}
+
+pub const BINARY: u8 = 2
+pub const CLOSE: u8 = 8
+pub const PING: u8 = 9
+pub const PONG: u8 = 10
+
+pub enum Frame { More, Bad, Whole { kind: u8, from: u64, to: u64 } }
+
+/// Reads the message that starts at `at`, and takes off its mask where it lies.
+/// Pages only send short messages in one piece, so anything else is refused before it is stored.
+pub fn read_frame(mut rx: std.bytes.Bytes, at: u64) -> Frame {
+    if rx.len() < at + 2 { return .More }
+    let kind = rx.byte(at) & 15
+    let long = (rx.byte(at + 1) & 127).to_u64()
+    if rx.byte(at) & 240 != 128 || rx.byte(at + 1) & 128 == 0 { return .Bad }
+    if kind != BINARY && kind != CLOSE && kind != PING && kind != PONG { return .Bad }
+    if long > (if kind == BINARY { MOST_MESSAGE } else { 125 }) { return .Bad }
+    let from = at + 6
+    if rx.len() < from + long { return .More }
+    for i in 0..long { rx.set(from + i, rx.byte(from + i) ^ rx.byte(at + 2 + i % 4)) }
+    .Whole { kind, from, to: from + long }
+}
+
+/// Starts a message of `long` bytes. The caller MUST add exactly that many.
+pub fn write_frame(mut tx: std.bytes.Bytes, kind: u8, long: u64) {
+    tx.push_byte(128 | kind)
+    if long < 126 { tx.push_byte(long.to_u8()) } else { tx.push_byte(126); tx.push_u16_be(long.to_u16()) }
+}

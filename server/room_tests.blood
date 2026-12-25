@@ -1,0 +1,216 @@
+namespace server
+
+/// 60 metres of straight walkway.
+priv fn walkway() -> rules.Level fails { rules.BadLevel } {
+    rules.Level.load(b"{\"name\":\"Walk\",\"sea\":-5,\"finish\":1,\"blocks\":[{\"x0\":-9,\"x1\":9,\"z0\":-90,\"z1\":10,\"y\":0}],\"route\":[{\"x\":0,\"z\":0,\"save\":true},{\"x\":0,\"z\":-20},{\"x\":0,\"z\":-80}]}")?
+}
+
+priv fn secret(n: u8) -> [u8; 16] { [n; 16] }
+
+/// A room with this many people in it, on connections 0, 1, 2 and so on.
+priv fn room_of(people: u32) -> Room {
+    let r = Room.new(b"ABCDEFGH", 0)
+    for i in 0..people { let _ = r.sit(i, 1, secret(i.to_u8() + 1), 1000) }
+    move r
+}
+
+/// Everything the tape says, played into a fresh race, as a page would.
+priv fn watched(r: Room, upto: u64) -> rules.World fails { rules.BadLevel } {
+    let w = rules.World.new(walkway()?, r.seed, 6, 6)
+    for i in 0..SEATS { w.equip(i, if r.gear[i] == 2 { rules.Gear.Grapple } else { rules.Gear.Plank }) }
+    let now: [u32; 6] = [still(); 6]
+    let at: u64 = 0
+    while at < upto {
+        let mark = r.tape.byte(at)
+        at += 1
+        if mark == OVER { break }
+        if mark == PRINTED {
+            let v = r.tape.byte(at).to_u32() | r.tape.byte(at + 1).to_u32() << 8 | r.tape.byte(at + 2).to_u32() << 16 | r.tape.byte(at + 3).to_u32() << 24
+            assert v == w.print()
+            at += 4
+            continue
+        }
+        for i in 0..SEATS {
+            now[i] = now[i] & (rules.AWAY | rules.STEER)
+            if mark.to_u32() & 1u32 << i.to_u32() != 0 { now[i] = r.tape.byte(at).to_u32() | r.tape.byte(at + 1).to_u32() << 8 | r.tape.byte(at + 2).to_u32() << 16; at += 3 }
+        }
+        w.play(now)
+    }
+    move w
+}
+
+test "codes only use clear letters, and never run short quietly" {
+    let random: Vec<u8> = [(i * 37 % 256).to_u8() for i in 0..64u32]
+    match code_from(random) {
+        .Some(code) => { for c in code { assert "ABCDEFGHJKMNPRSTWXYZ".contains([c].to_vec().into_str() ?? "?") } }
+        .None => { assert false }
+    }
+    assert code_from([255, 250, 240]) is .None
+    assert code_from([1, 2, 3]) is .None
+}
+
+test "people take the first free seat, until the room is full" {
+    let r = room_of(6)
+    assert r.sit(9, 1, secret(9), 1000) is .None
+    r.leave(2, 1000)
+    assert r.sit(9, 1, secret(9), 1000) is .Some(2)
+}
+
+test "the lead passes to whoever has been here longest" {
+    let r = room_of(3)
+    r.leave(1, 1000)
+    let _ = r.sit(9, 1, secret(9), 1000)
+    assert r.lead == 0
+    r.leave(0, 2000)
+    assert r.lead == 2
+    // Someone who only lost their connection leads until it is clear that they are not coming straight back.
+    r.drop(2, 3000)
+    r.tidy(4000)
+    assert r.lead == 2
+    r.tidy(9000)
+    assert r.lead == 1
+    r.back(2, 12, 9100)
+    assert r.lead == 1
+}
+
+test "a seat opens only for its own secret, and is not kept for ever" {
+    let r = room_of(2)
+    assert r.seat_of(secret(2)) is .Some(1)
+    assert r.seat_of(secret(7)) is .None && r.seat_of([]) is .None && r.seat_of(secret(0)) is .None
+    r.drop(1, 1000)
+    r.tidy(1000 + KEPT - 1)
+    assert r.seat_of(secret(2)) is .Some(1)
+    r.tidy(1000 + KEPT)
+    assert r.seat_of(secret(2)) is .None && r.live
+    r.leave(0, 1000 + KEPT)
+    r.tidy(1000 + KEPT)
+    assert !r.live
+}
+
+test "only the leader chooses and starts, and not over someone still running" {
+    let r = room_of(2)
+    r.choose(1, 5)
+    assert r.course == 0
+    r.choose(0, 5)
+    assert r.course == 5
+    assert !r.may_start(1) && r.may_start(0)
+    r.start(walkway()?, 7)
+    r.wish(1, 1, 1, still())
+    r.tick()
+    assert !r.may_start(0)
+}
+
+test "a wish is used on the tick it asks for, and a late one as soon as it can be" {
+    let r = room_of(2)
+    r.start(walkway()?, 7)
+    let run = rules.Wish { z: -1.0 }.pack()
+    let hop = rules.Wish { z: -1.0, jump: true }.pack()
+    r.wish(0, 1, 3, run)
+    r.tick()
+    r.tick()
+    assert r.was[0] == still()
+    r.tick()
+    assert r.was[0] == run & rules.STEER
+    // Two arrive together, both late. The button on the first MUST NOT be lost.
+    r.tick()
+    r.wish(0, 1, 4, hop)
+    r.wish(0, 1, 5, still())
+    let at = r.tape.len()
+    r.tick()
+    assert r.tape.byte(at) & 1 == 1 && r.tape.byte(at + 3) == 1 && r.was[0] == still()
+    assert r.seats[0].early == 0 && r.seats[0].fresh
+}
+
+test "wishes out of order, from the wrong race or for the far future are ignored" {
+    let r = room_of(1)
+    r.wish(0, 0, 1, still())
+    assert r.seats[0].wishes.len() == 0
+    r.start(walkway()?, 7)
+    r.wish(0, 2, 5, still())
+    r.wish(0, 1, 5000, still())
+    assert r.seats[0].wishes.len() == 0
+    r.wish(0, 1, 5, still())
+    r.wish(0, 1, 5, still())
+    r.wish(0, 1, 4, still())
+    assert r.seats[0].wishes.len() == 1
+    // However many arrive, only a few can wait.
+    for t in 0..100000u32 { r.wish(0, 1, t, still()) }
+    assert r.seats[0].wishes.len() <= 90
+}
+
+test "a page cannot claim to be away, or send bits that mean nothing" {
+    let r = room_of(1)
+    r.start(walkway()?, 7)
+    r.wish(0, 1, 1, 4294967295)
+    r.tick()
+    assert r.was[0] & rules.AWAY == 0 && r.tape.byte(4 - 1) < 32
+}
+
+test "whoever watches the tape sees the same race, with someone dropping out and coming back" (seed: u32) {
+    let r = room_of(3)
+    r.start(walkway()?, seed % 100000)
+    for t in 1..=900u32 {
+        for i in 0..3u32 {
+            if i == 1 && t > 300 && t < 500 { continue }
+            let n = (t / 9 * 7 + i * 5 + seed % 1000) % 23
+            r.wish(i.to_u64(), 1, t + i, rules.Wish { x: (n % 3).to_f32() - 1.0, z: 1.0 - (n % 4).to_f32() * 0.4, jump: n == 3, shove: n == 5 }.pack())
+        }
+        if t == 300 { r.drop(1, 0) }
+        if t == 500 { r.back(1, 1, 0) }
+        r.tick()
+        if t == 400 { assert r.was[1] & rules.AWAY != 0 }
+        if t == 600 { assert r.was[1] & rules.AWAY == 0 }
+    }
+    let w = watched(r, r.tape.len())?
+    assert w.print() == r.race[0].print() && w.tick == 900
+}
+
+test "a page that goes quiet is driven by a rival until it speaks" {
+    let r = room_of(1)
+    r.start(walkway()?, 7)
+    for _ in 0..90 { r.tick() }
+    assert r.was[0] & rules.AWAY == 0
+    r.tick()
+    assert r.was[0] & rules.AWAY != 0
+    r.wish(0, 1, 92, still())
+    r.tick()
+    assert r.was[0] & rules.AWAY == 0
+}
+
+test "a race ends when everyone here has finished, or when time is up" {
+    let r = room_of(2)
+    r.start(walkway()?, 7)
+    // One person runs, and the other stands still but stays.
+    let ran: u32 = 0
+    while r.racing() && ran < 40000 {
+        ran += 1
+        r.wish(0, 1, ran, rules.Wish { z: -1.0 }.pack())
+        r.wish(1, 1, ran, still())
+        r.tick()
+    }
+    assert ran > LAST_CALL && ran < LAST_CALL + 1200
+    assert r.tape.byte(r.tape.len() - 1) == OVER
+    assert r.may_start(0) && r.live && r.seats[1].taken
+    // With only the runner left, their finish ends it.
+    r.leave(1, 0)
+    r.start(walkway()?, 8)
+    ran = 0
+    while r.racing() && ran < 40000 { ran += 1; r.wish(0, 2, ran, rules.Wish { z: -1.0 }.pack()); r.tick() }
+    assert ran < 900
+}
+
+test "the tape is only ever cut between ticks" {
+    let r = room_of(3)
+    r.start(walkway()?, 7)
+    for t in 1..=400u32 { for i in 0..3u64 { r.wish(i, 1, t, rules.Wish { x: (t % 5).to_f32() * 0.2, z: -1.0 }.pack()) }; r.tick() }
+    let at: u64 = 0
+    let parts: u64 = 0
+    while at < r.tape.len() {
+        let next = cut(r.tape, at, 50)
+        assert next > at && next - at <= 50
+        let _ = watched(r, next)?
+        at = next
+        parts += 1
+    }
+    assert parts > 20
+}

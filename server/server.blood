@@ -1,0 +1,445 @@
+/// Everyone's connections, and what each of them may say. One thread, and no socket is ever waited for.
+/// Anything a page would never send ends its connection.
+namespace server
+
+/// Goes up whenever the messages change, so that an old page is told to reload.
+const VERSION: u8 = 1
+
+// What a page says. The first byte of a message is one of these.
+/// Version, gear, then the course. Makes a room.
+const MAKE: u8 = 1
+/// Version, gear, code.
+const JOIN: u8 = 2
+/// Version, secret, code. Returns someone to their seat.
+const BACK: u8 = 3
+/// Gear.
+const PICK: u8 = 4
+/// Course.
+const CHOOSE: u8 = 5
+const START: u8 = 6
+/// The race's number in 1 byte, the tick in 4, and the wish in 3.
+const WISH: u8 = 7
+/// The page's race has gone wrong, and it needs the whole tape again.
+const AGAIN: u8 = 8
+const LEAVE: u8 = 9
+
+// What the server says.
+/// Seat, secret, code.
+const WELCOME: u8 = 1
+/// Who leads, whether a race is on, then a state and gear for each seat, then the course.
+const ROOM: u8 = 2
+/// Why not.
+const REFUSED: u8 = 3
+/// The race's number in 1 byte, its seed in 4, how long its tape is in 4, everyone's gear, then the course.
+const GO: u8 = 4
+/// How many ticks early the page's last wish was, or 127 if there is nothing new to say. Then more of the tape.
+const TAPE: u8 = 5
+
+// Why not. The page has words for each.
+const WRONG: u8 = 1
+const FULL: u8 = 2
+const BUSY: u8 = 3
+const TRIES: u8 = 4
+const GONE: u8 = 5
+const TAKEN: u8 = 6
+const OLD: u8 = 7
+
+pub const MOST_CONNS: u64 = 1200
+pub const MOST_ROOMS: u64 = 250
+/// Messages a connection may send at once, and how many more each second. A page sends 61 a second, and catches up after a pause.
+const BURST: u32 = 600
+const EACH_SECOND: u32 = 120
+/// Wrong codes from one connection, and from everybody together. With 20 letters to the power of 8, nobody can guess one.
+const WRONG_EACH: u32 = 5
+const WRONG_ALL: u32 = 40
+/// Milliseconds before a silent connection is asked whether it is there, and before it is ended.
+const ASKS: u64 = 4000
+const SILENT: u64 = 12_000
+/// How often `Server.tidy` MUST be called.
+pub const TIDY: u64 = 250
+/// The most of the tape in one message, and the most bytes for one reader before the others get a turn.
+const MOST_TAPE: u64 = 4096
+const MOST_TURN: u64 = 65536
+
+pub struct Conn {
+    /// The socket, or -1 if this place is free. `turn` tells one user of a place from the next.
+    pub fd: i32 = -1, pub turn: u32 = 0
+    /// Whether it speaks WebSocket yet.
+    talks: bool = false
+    inbox: std.bytes.Bytes, outbox: std.bytes.Bytes
+    /// The file being sent instead of the outbox, counting from 1, and how much of either has gone.
+    file: u64 = 0, sent: u64 = 0
+    room: u32 = NOBODY, seat: u64 = 0
+    /// What it has been told: the room's news, which race, and how much of its tape.
+    news: u32 = 0, race: u32 = 0, at: u64 = 0
+    /// When it opened or last finished a request, when it last said anything, and when it last took anything.
+    since: u64 = 0, heard: u64 = 0, took: u64 = 0
+    asked: bool = false
+    budget: u32 = BURST, wrong: u32 = 0
+    /// It is told why, and then hung up on.
+    ending: bool = false
+    /// Whether the poller is watching for room to write.
+    waits: bool = false
+}
+
+pub struct Server {
+    pub site: Site
+    /// The addresses it is reached at. A page from anywhere else cannot open a connection.
+    pub homes: Vec<str>
+    pub conns: Vec<Conn> = []
+    pub rooms: Vec<Room> = []
+    wrong: u32 = 0
+}
+
+priv fn fresh(fd: i32, turn: u32, now: u64) -> Conn { Conn { fd, turn, since: now, heard: now, took: now, inbox: std.bytes.Bytes.new(), outbox: std.bytes.Bytes.new() } }
+
+pub fn Server.token(s: Server, i: u64) -> std.sys.Token { std.sys.Token { raw: (i + 1) << 32 | s.conns[i].turn.to_u64() } }
+
+/// Finds a place for a new connection. When there is none, whoever has gone longest without joining a room makes way.
+pub fn Server.admit(mut s: Server, mut poll: std.sys.Poller, fd: i32, now: u64) needs { std.sys.Poll, std.sys.Net } {
+    let place = s.conns.len()
+    for i in 0..s.conns.len() { if s.conns[i].fd < 0 { place = i; break } }
+    if place == MOST_CONNS {
+        if s.make_way() is .Some(i) { s.hang_up(mut poll, i, now); place = i } else { shut(fd); return }
+    }
+    if place == s.conns.len() { s.conns.push(fresh(fd, 1, now)) } else { s.conns[place] = fresh(fd, s.conns[place].turn + 1, now) }
+    let ok = try { std.sys.Poll.register(mut poll, fd, s.token(place), std.sys.Interest.of(.Readable))?; true } catch { std.sys.IoError { .. } => false }
+    if !ok { s.hang_up(mut poll, place, now) }
+}
+
+/// Whoever is in no room, and has been here longest.
+priv fn Server.make_way(s: Server) -> Option<u64> {
+    let oldest = s.conns.len()
+    for i in 0..s.conns.len() { if s.conns[i].fd >= 0 && s.conns[i].room == NOBODY && (oldest == s.conns.len() || s.conns[i].since < s.conns[oldest].since) { oldest = i } }
+    if oldest < s.conns.len() { .Some(oldest) } else { .None }
+}
+
+/// Frees a socket when the computer has none left to give.
+pub fn Server.spare(mut s: Server, mut poll: std.sys.Poller, now: u64) needs { std.sys.Poll, std.sys.Net } {
+    if s.make_way() is .Some(i) { s.hang_up(mut poll, i, now) }
+}
+
+priv fn shut(fd: i32) needs { std.sys.Net } { std.sys.Net.close_quiet(std.os.from_raw(fd)) }
+
+/// Ends a connection. Whoever was on it keeps their seat for a while.
+priv fn Server.hang_up(mut s: Server, mut poll: std.sys.Poller, i: u64, now: u64) needs { std.sys.Poll, std.sys.Net } {
+    let fd = s.conns[i].fd
+    if fd < 0 { return }
+    if s.conns[i].room != NOBODY { s.rooms[s.conns[i].room.to_u64()].drop(s.conns[i].seat, now) }
+    std.sys.Poll.deregister(mut poll, fd) ?? ()
+    shut(fd)
+    s.conns[i] = Conn { turn: s.conns[i].turn, inbox: std.bytes.Bytes.new(), outbox: std.bytes.Bytes.new() }
+}
+
+/// Reads once from a connection, acts on it, and answers.
+pub fn Server.ready(mut s: Server, mut poll: std.sys.Poller, token: std.sys.Token, readable: bool, now: u64) needs { std.sys.Poll, std.sys.Net, std.sys.Random } {
+    let i = (token.raw >> 32) - 1
+    // An earlier event in the same batch may have ended this connection, and another taken its place.
+    if i >= s.conns.len() || s.conns[i].fd < 0 || s.token(i).raw != token.raw { return }
+    if readable {
+        let f = std.os.from_raw(s.conns[i].fd)
+        // Nothing to read is not an ending, but no bytes at all is.
+        let open = try { std.sys.Net.recv_upto(f, mut s.conns[i].inbox, 4096)? > 0 } catch { std.sys.IoError { kind, .. } => kind is .WouldBlock }
+        let _ = std.os.into_raw(move f)
+        s.conns[i].heard = now
+        s.conns[i].asked = false
+        if !open || !(if s.conns[i].talks { s.listen(mut poll, i, now) } else { s.greet(i) }) { s.hang_up(mut poll, i, now); return }
+        // The handshake and the first message can arrive together.
+        if s.conns[i].talks && !s.listen(mut poll, i, now) { s.hang_up(mut poll, i, now); return }
+    }
+    s.flush(mut poll, i, now)
+}
+
+/// Answers a request for a file, or begins to speak WebSocket. Returns false if the connection should end.
+priv fn Server.greet(mut s: Server, i: u64) -> bool {
+    // A browser waits for one file before it asks for the next.
+    if s.conns[i].file > 0 || s.conns[i].outbox.len() > 0 { return false }
+    match read_head(s.conns[i].inbox) {
+        .More => true
+        .Bad => false
+        .Whole { ask, end } => {
+            s.conns[i].inbox.consume(end)
+            if ask.path == "/online" {
+                if !ask.upgrade || ask.key.len() != 24 || !s.home(ask) { s.answer(i, "403 Forbidden"); return true }
+                s.conns[i].outbox.push_str("HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: ${accept_key(ask.key)}\r\n\r\n")
+                s.conns[i].talks = true
+            } else if s.site.file(ask.path) is .Some(f) { s.conns[i].file = f + 1 } else { s.answer(i, "404 Not Found") }
+            true
+        }
+    }
+}
+
+priv fn Server.answer(mut s: Server, i: u64, status: str) {
+    s.conns[i].outbox.push_str("HTTP/1.1 ${status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+    s.conns[i].ending = true
+}
+
+/// Whether a page came from this server. Any website can make a visitor's browser open a WebSocket here, and only this gives it away.
+priv fn Server.home(s: Server, ask: Ask) -> bool {
+    for h in s.homes { if ask.origin == h && h.ends_with("://${ask.host}") { return true } }
+    false
+}
+
+/// Acts on every whole message that has arrived. Returns false if the connection should end.
+priv fn Server.listen(mut s: Server, mut poll: std.sys.Poller, i: u64, now: u64) -> bool needs { std.sys.Poll, std.sys.Net, std.sys.Random } {
+    let at: u64 = 0
+    while !s.conns[i].ending {
+        match read_frame(mut s.conns[i].inbox, at) {
+            .More => { break }
+            .Bad => { return false }
+            .Whole { kind, from, to } => {
+                at = to
+                if s.conns[i].budget == 0 || kind == CLOSE { return false }
+                s.conns[i].budget -= 1
+                let body = s.conns[i].inbox.view_range(from, to).to_vec()
+                if kind == PING && s.conns[i].outbox.len() < MOST_TAPE { write_frame(mut s.conns[i].outbox, PONG, body.len()); s.conns[i].outbox.push_bytes(body) }
+                if kind == BINARY && !s.hear(mut poll, i, body, now) { return false }
+            }
+        }
+    }
+    s.conns[i].inbox.consume(if s.conns[i].ending { s.conns[i].inbox.len() } else { at })
+    true
+}
+
+/// Acts on one message. Returns false for anything a page would never send.
+priv fn Server.hear(mut s: Server, mut poll: std.sys.Poller, i: u64, m: Vec<u8>, now: u64) -> bool needs { std.sys.Poll, std.sys.Net, std.sys.Random } {
+    if m.len() == 0 { return false }
+    let what = m[0]
+    if s.conns[i].room == NOBODY {
+        if what != MAKE && what != JOIN && what != BACK || m.len() < 3 { return false }
+        if m[1] != VERSION { s.refuse(i, OLD); return true }
+        if what == MAKE { return s.make(i, m[2], m.view_range(3, m.len()), now) }
+        if what == JOIN && m.len() == 3 + CODE { return s.join(i, m[2], m.view_range(3, m.len()), now) }
+        if what == BACK && m.len() == 2 + SECRET + CODE { s.back(mut poll, i, m.view_range(2, 2 + SECRET), m.view_range(2 + SECRET, m.len()), now); return true }
+        return false
+    }
+    // From here on, who is speaking is decided by the connection and never by the message.
+    let r = s.conns[i].room.to_u64()
+    let seat = s.conns[i].seat
+    if what == WISH && m.len() == 9 {
+        s.rooms[r].wish(seat, m[1], m[2].to_u32() | m[3].to_u32() << 8 | m[4].to_u32() << 16 | m[5].to_u32() << 24, m[6].to_u32() | m[7].to_u32() << 8 | m[8].to_u32() << 16)
+        return true
+    }
+    if what == PICK && m.len() == 2 && good(m[1]) { s.rooms[r].pick(seat, m[1]); return true }
+    if what == CHOOSE {
+        let .Some(c) = s.site.course(m.view_range(1, m.len())) else { return false }
+        s.rooms[r].choose(seat, c)
+        return true
+    }
+    if m.len() > 1 { return false }
+    if what == START { if s.rooms[r].may_start(seat) { s.start(r) }; return true }
+    if what == AGAIN { s.conns[i].race = 0; return true }
+    if what == LEAVE { s.rooms[r].leave(seat, now); s.conns[i].room = NOBODY; return false }
+    false
+}
+
+priv fn good(gear: u8) -> bool { gear == 1 || gear == 2 }
+
+priv fn random(n: u64) -> Option<Vec<u8>> needs { std.sys.Random } { try { .Some(std.sys.Random.bytes(n)?) } catch { std.os.Errno { .. } => .None } }
+
+priv fn Server.start(mut s: Server, r: u64) needs { std.sys.Random } {
+    let .Some(n) = random(4) else { return }
+    let level = try { rules.Level.load(s.site.courses[s.rooms[r].course].bytes)? } catch { rules.BadLevel => return }
+    s.rooms[r].start(move level, n[0].to_u32() | n[1].to_u32() << 8 | n[2].to_u32() << 16 | n[3].to_u32() << 24)
+}
+
+/// Says why not. Most reasons end the connection too.
+priv fn Server.refuse(mut s: Server, i: u64, why: u8) {
+    write_frame(mut s.conns[i].outbox, BINARY, 2)
+    s.conns[i].outbox.push_byte(REFUSED)
+    s.conns[i].outbox.push_byte(why)
+    s.conns[i].ending = why != WRONG && why != FULL
+}
+
+priv fn Server.make(mut s: Server, i: u64, gear: u8, course: [u8], now: u64) -> bool needs { std.sys.Random } {
+    let .Some(c) = s.site.course(course) else { return false }
+    if !good(gear) { return false }
+    let place = s.rooms.len()
+    for k in 0..s.rooms.len() { if !s.rooms[k].live { place = k; break } }
+    if place == MOST_ROOMS { s.refuse(i, BUSY); return true }
+    let .Some(n) = random(64) else { return false }
+    let .Some(code) = code_from(n) else { return false }
+    if s.find(code) is .Some { return false }
+    if place == s.rooms.len() { s.rooms.push(Room.new(code, c)) } else { s.rooms[place] = Room.new(code, c) }
+    s.settle(i, place, gear, now)
+}
+
+/// Finds a room by its code.
+priv fn Server.find(s: Server, code: [u8]) -> Option<u64> {
+    for k in 0..s.rooms.len() { if s.rooms[k].live && std.bytes.eq(s.rooms[k].code, code) { return .Some(k) } }
+    .None
+}
+
+/// Counts a wrong try. Returns the room if there was one.
+priv fn Server.knock(mut s: Server, i: u64, code: [u8]) -> Option<u64> {
+    // While too many are guessing, even a right code has to wait, or the wait would tell them nothing was wrong with it.
+    if s.wrong >= WRONG_ALL { s.refuse(i, TRIES); return .None }
+    let found = s.find(code)
+    if found is .None {
+        s.wrong += 1
+        s.conns[i].wrong += 1
+        s.refuse(i, if s.conns[i].wrong >= WRONG_EACH { TRIES } else { WRONG })
+    }
+    found
+}
+
+priv fn Server.join(mut s: Server, i: u64, gear: u8, code: [u8], now: u64) -> bool needs { std.sys.Random } {
+    if !good(gear) { return false }
+    if s.knock(i, code) is .Some(r) { return s.settle(i, r, gear, now) }
+    true
+}
+
+priv fn Server.settle(mut s: Server, i: u64, r: u64, gear: u8, now: u64) -> bool needs { std.sys.Random } {
+    let .Some(n) = random(SECRET) else { return false }
+    let secret: [u8; 16] = [0; 16]
+    for k in 0..SECRET { secret[k] = n[k] }
+    if s.rooms[r].sit(i.to_u32(), gear, secret, now) is .Some(seat) { s.welcome(i, r, seat) } else { s.refuse(i, FULL) }
+    true
+}
+
+/// Returns someone to their seat. If it is open in another window, that one closes.
+priv fn Server.back(mut s: Server, mut poll: std.sys.Poller, i: u64, secret: [u8], code: [u8], now: u64) needs { std.sys.Poll, std.sys.Net } {
+    let .Some(r) = s.find(code) else { s.refuse(i, GONE); return }
+    let .Some(seat) = s.rooms[r].seat_of(secret) else { s.refuse(i, GONE); return }
+    let old = s.rooms[r].seats[seat].conn
+    if old != NOBODY {
+        s.conns[old.to_u64()].room = NOBODY
+        s.refuse(old.to_u64(), TAKEN)
+        s.flush(mut poll, old.to_u64(), now)
+    }
+    s.rooms[r].back(seat, i.to_u32(), now)
+    s.welcome(i, r, seat)
+}
+
+priv fn Server.welcome(mut s: Server, i: u64, r: u64, seat: u64) {
+    s.conns[i].room = r.to_u32()
+    s.conns[i].seat = seat
+    write_frame(mut s.conns[i].outbox, BINARY, 2 + SECRET + CODE)
+    s.conns[i].outbox.push_byte(WELCOME)
+    s.conns[i].outbox.push_byte(seat.to_u8())
+    s.conns[i].outbox.push_bytes(s.rooms[r].seats[seat].secret)
+    s.conns[i].outbox.push_bytes(s.rooms[r].code)
+}
+
+/// Writes the next thing a connection should hear, once it has taken the last. However slow it is, nothing piles up for it.
+priv fn Server.fill(mut s: Server, i: u64) {
+    if s.conns[i].room == NOBODY || s.conns[i].outbox.len() > 0 { return }
+    let r = s.conns[i].room.to_u64()
+    let seat = s.conns[i].seat
+    if s.conns[i].news != s.rooms[r].news {
+        let id = s.site.courses[s.rooms[r].course].id.clone()
+        s.conns[i].news = s.rooms[r].news
+        write_frame(mut s.conns[i].outbox, BINARY, 3 + 2 * SEATS + id.len())
+        s.conns[i].outbox.push_byte(ROOM)
+        s.conns[i].outbox.push_byte(s.rooms[r].lead.to_u8())
+        s.conns[i].outbox.push_byte(if s.rooms[r].racing() { 1 } else { 0 })
+        for k in 0..SEATS {
+            s.conns[i].outbox.push_byte(if s.rooms[r].here(k) { 1 } else if s.rooms[r].seats[k].taken { 2 } else { 0 })
+            s.conns[i].outbox.push_byte(s.rooms[r].seats[k].gear)
+        }
+        s.conns[i].outbox.push_str(id)
+    }
+    if s.rooms[r].racing() && s.conns[i].race != s.rooms[r].races {
+        let id = s.site.courses[s.rooms[r].raced].id.clone()
+        s.conns[i].race = s.rooms[r].races
+        s.conns[i].at = 0
+        s.rooms[r].forget(seat)
+        write_frame(mut s.conns[i].outbox, BINARY, 10 + SEATS + id.len())
+        s.conns[i].outbox.push_byte(GO)
+        s.conns[i].outbox.push_byte((s.rooms[r].races % 256).to_u8())
+        s.conns[i].outbox.push_u32_le(s.rooms[r].seed)
+        s.conns[i].outbox.push_u32_le(s.rooms[r].tape.len().to_u32())
+        for k in 0..SEATS { s.conns[i].outbox.push_byte(s.rooms[r].gear[k]) }
+        s.conns[i].outbox.push_str(id)
+    }
+    if s.conns[i].race == s.rooms[r].races && s.conns[i].at < s.rooms[r].tape.len() {
+        let end = cut(s.rooms[r].tape, s.conns[i].at, MOST_TAPE)
+        write_frame(mut s.conns[i].outbox, BINARY, 2 + end - s.conns[i].at)
+        s.conns[i].outbox.push_byte(TAPE)
+        // Kept as a signed byte.
+        s.conns[i].outbox.push_byte(if s.rooms[r].seats[seat].fresh { std.num.clamp(s.rooms[r].seats[seat].early, -127, 126).to_u8() } else { 127 })
+        s.rooms[r].seats[seat].fresh = false
+        s.conns[i].outbox.push_bytes(s.rooms[r].tape.view_range(s.conns[i].at, end))
+        s.conns[i].at = end
+    }
+}
+
+/// Sends what is waiting, for as long as the socket takes it.
+priv fn Server.flush(mut s: Server, mut poll: std.sys.Poller, i: u64, now: u64) needs { std.sys.Poll, std.sys.Net } {
+    let gone: u64 = 0
+    while s.conns[i].fd >= 0 {
+        s.fill(i)
+        let file = s.conns[i].file
+        let long = if file > 0 { s.site.files[file - 1].answer.len() } else { s.conns[i].outbox.len() }
+        if long == 0 {
+            s.conns[i].took = now
+            if s.conns[i].ending { s.hang_up(mut poll, i, now) } else { s.watch(mut poll, i, false, now) }
+            return
+        }
+        if gone >= MOST_TURN { s.watch(mut poll, i, true, now); return }
+        let f = std.os.from_raw(s.conns[i].fd)
+        let blocked = false
+        let sent = try { std.sys.Net.send_from(f, if file > 0 { s.site.files[file - 1].answer } else { s.conns[i].outbox }, s.conns[i].sent)? } catch { std.sys.IoError { kind, .. } => { blocked = kind is .WouldBlock; 0 } }
+        let _ = std.os.into_raw(move f)
+        if sent == 0 {
+            if blocked { s.watch(mut poll, i, true, now) } else { s.hang_up(mut poll, i, now) }
+            return
+        }
+        gone += sent
+        s.conns[i].took = now
+        s.conns[i].sent += sent
+        if s.conns[i].sent == long {
+            s.conns[i].sent = 0
+            s.conns[i].file = 0
+            s.conns[i].outbox.clear()
+            s.conns[i].since = now
+        }
+    }
+}
+
+/// Watches for room to write as well as for something to read, only while there is something to write.
+priv fn Server.watch(mut s: Server, mut poll: std.sys.Poller, i: u64, waits: bool, now: u64) needs { std.sys.Poll, std.sys.Net } {
+    if s.conns[i].waits == waits { return }
+    s.conns[i].waits = waits
+    let read = std.sys.Interest.of(.Readable)
+    let ok = try { std.sys.Poll.modify(mut poll, s.conns[i].fd, s.token(i), if waits { read.with(.Writable) } else { read })?; true } catch { std.sys.IoError { .. } => false }
+    if !ok { s.hang_up(mut poll, i, now) }
+}
+
+/// Tells everyone in a room whatever they have not heard yet.
+priv fn Server.tell(mut s: Server, mut poll: std.sys.Poller, r: u64, now: u64) needs { std.sys.Poll, std.sys.Net } {
+    for k in 0..SEATS { if s.rooms[r].here(k) { s.flush(mut poll, s.rooms[r].seats[k].conn.to_u64(), now) } }
+}
+
+/// Tells people about anything that changed in their rooms. It SHOULD be called after each batch of messages.
+pub fn Server.spread(mut s: Server, mut poll: std.sys.Poller, now: u64) needs { std.sys.Poll, std.sys.Net } {
+    for r in 0..s.rooms.len() { if s.rooms[r].live && s.rooms[r].told != s.rooms[r].news { s.rooms[r].told = s.rooms[r].news; s.tell(mut poll, r, now) } }
+}
+
+pub fn Server.racing(s: Server) -> bool {
+    for r in s.rooms { if r.racing() { return true } }
+    false
+}
+
+/// Runs every race for one tick.
+pub fn Server.tick(mut s: Server, mut poll: std.sys.Poller, now: u64) needs { std.sys.Poll, std.sys.Net } {
+    for r in 0..s.rooms.len() { if s.rooms[r].racing() { s.rooms[r].tick(); s.tell(mut poll, r, now) } }
+}
+
+/// Ends whatever has gone quiet, and forgets rooms that everyone has left.
+pub fn Server.tidy(mut s: Server, mut poll: std.sys.Poller, now: u64) needs { std.sys.Poll, std.sys.Net } {
+    s.wrong -= std.num.min(s.wrong, 2)
+    for i in 0..s.conns.len() {
+        if s.conns[i].fd < 0 { continue }
+        s.conns[i].budget = std.num.min(BURST, s.conns[i].budget + EACH_SECOND / 4)
+        let waiting = s.conns[i].file > 0 || s.conns[i].outbox.len() > 0
+        let idle = s.conns[i].room == NOBODY && now > s.conns[i].since + SILENT
+        if idle || now > s.conns[i].heard + SILENT && s.conns[i].talks || waiting && now > s.conns[i].took + SILENT { s.hang_up(mut poll, i, now); continue }
+        if s.conns[i].talks && !s.conns[i].asked && !waiting && now > s.conns[i].heard + ASKS {
+            s.conns[i].asked = true
+            write_frame(mut s.conns[i].outbox, PING, 0)
+            s.flush(mut poll, i, now)
+        }
+    }
+    for r in 0..s.rooms.len() { if s.rooms[r].live { s.rooms[r].tidy(now) } }
+}

@@ -1,0 +1,54 @@
+/// The files of the page and the courses on offer, all read once at the start. Nothing a browser asks for reaches the disk.
+namespace server
+
+/// A file, with the head of the answer already in front of it.
+pub struct File { pub path: str, pub answer: std.bytes.Bytes }
+
+@derive(std.Json)
+pub struct Listed { pub id: str, pub name: str }
+
+pub struct Course { pub id: str, pub bytes: std.bytes.Bytes }
+
+pub struct Site { pub files: Vec<File> = [], pub courses: Vec<Course> = [] }
+
+priv fn type_of(path: str) -> str {
+    if path.ends_with(".html") { "text/html; charset=utf-8" } else if path.ends_with(".js") { "text/javascript" } else if path.ends_with(".css") { "text/css" } else if path.ends_with(".json") { "application/json" } else if path.ends_with(".wasm") { "application/wasm" } else { "application/octet-stream" }
+}
+
+pub fn Site.load(root: str) -> Site needs { std.sys.Fs } fails { std.sys.IoError } {
+    let s = Site {}
+    s.gather(root, "")?
+    let list = std.sys.Fs.read("${root}/levels.json")?
+    let all = try { std.json.decode_bytes<Vec<Listed>>(list)? } catch { std.json.Bad => [] }
+    for l in all {
+        let bytes = std.sys.Fs.read_regular_bounded("${root}/${l.id}.json", 1_000_000)?
+        // A course that the rules refuse is not on offer.
+        let ok = try { let _ = rules.Level.load(bytes)?; true } catch { rules.BadLevel => false }
+        if ok { s.courses.push(Course { id: l.id.clone(), bytes: move bytes }) }
+    }
+    s
+}
+
+priv fn Site.gather(mut s: Site, root: str, within: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for e in std.sys.Fs.list("${root}${within}")? {
+        let path = "${within}/${e.name}"
+        if e.kind is .Dir { s.gather(root, path)? }
+        if e.kind is .File {
+            let body = std.sys.Fs.read("${root}${path}")?
+            let answer = std.bytes.Bytes.new()
+            answer.push_str("HTTP/1.1 200 OK\r\ncontent-type: ${type_of(path)}\r\ncontent-length: ${body.len()}\r\ncache-control: no-store\r\nx-content-type-options: nosniff\r\n\r\n")
+            answer.push_bytes(body)
+            s.files.push(File { path: if path == "/index.html" { "/" } else { move path }, answer: move answer })
+        }
+    }
+}
+
+pub fn Site.file(s: Site, path: str) -> Option<u64> {
+    for i in 0..s.files.len() { if s.files[i].path == path { return .Some(i) } }
+    .None
+}
+
+pub fn Site.course(s: Site, id: [u8]) -> Option<u64> {
+    for i in 0..s.courses.len() { if std.bytes.eq(s.courses[i].id, id) { return .Some(i) } }
+    .None
+}

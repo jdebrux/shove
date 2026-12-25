@@ -1,0 +1,72 @@
+namespace server
+
+priv fn bytes(s: str) -> Vec<u8> { [s.byte(i) for i in 0..s.len()] }
+
+/// A message as a browser would send it.
+priv fn masked(kind: u8, body: [u8]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(128 | kind)
+    b.push_byte(128 | body.len().to_u8())
+    let key: [u8; 4] = [9, 200, 31, 77]
+    b.push_bytes(key)
+    for i in 0..body.len() { b.push_byte(body[i] ^ key[i % 4]) }
+    move b
+}
+
+priv fn bad(text: str) -> bool { read_head(bytes(text)) is .Bad }
+
+test "a request is read, whatever the letters' case" {
+    let text = "GET /online?x=1 HTTP/1.1\r\nHOST: 127.0.0.1:4174\r\nupgrade: WebSocket\r\nOrigin: http://127.0.0.1:4174\r\nSec-WebSocket-Key: abc\r\n\r\nrest"
+    match read_head(bytes(text)) {
+        .Whole { ask, end } => { assert ask.path == "/online" && ask.upgrade && ask.host == "127.0.0.1:4174" && ask.origin == "http://127.0.0.1:4174" && ask.key == "abc" && end == text.len() - 4 }
+        _ => { assert false }
+    }
+}
+
+test "half a request waits, and a bad one is refused" {
+    assert read_head(bytes("GET / HTTP/1.1\r\nHost: a\r\n")) is .More
+    assert bad("POST / HTTP/1.1\r\n\r\n") && bad("GET /\r\n\r\n") && bad("GET http://x/ HTTP/1.1\r\n\r\n") && bad("GET / HTTP/1.1\r\nnonsense\r\n\r\n")
+    assert bad("GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n") && bad("GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n") && bad("GET / HTTP/1.1\r\nContent-Length: 5\r\n\r\n")
+    let long = Vec.filled<u8>(MOST_HEAD, 'a')
+    assert read_head(long) is .Bad
+}
+
+test "the answer to a handshake is the one in the standard" { assert accept_key("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" }
+
+test "a message is unmasked, and the next one follows it" {
+    let rx = masked(BINARY, b"hello")
+    rx.push_bytes(masked(PING, b""))
+    match read_frame(mut rx, 0) {
+        .Whole { kind, from, to } => { assert kind == BINARY && std.bytes.eq(rx.view_range(from, to), b"hello") && read_frame(mut rx, to) is .Whole }
+        _ => { assert false }
+    }
+    for n in 0..11u64 { let part = masked(BINARY, b"hello"); part.truncate(n); assert read_frame(mut part, 0) is .More }
+}
+
+test "messages that no page sends are refused before they are stored" {
+    let plain = std.bytes.Bytes.new()
+    plain.push_bytes(b"\x82\x01a")
+    assert read_frame(mut plain, 0) is .Bad
+    let part = masked(BINARY, b"a")
+    part.set(0, 2)
+    assert read_frame(mut part, 0) is .Bad
+    let words = masked(1, b"a")
+    assert read_frame(mut words, 0) is .Bad
+    // Only the length has arrived, and that is enough to refuse it.
+    let long = std.bytes.Bytes.new()
+    long.push_bytes(b"\x82\xff")
+    assert read_frame(mut long, 0) is .Bad
+    let over = std.bytes.Bytes.new()
+    over.push_bytes(b"\x82\xc1")
+    assert read_frame(mut over, 0) is .Bad
+}
+
+test "no bytes at all can break the readers" (seed: u64) {
+    let n = seed % 2147483646 + 1
+    for _ in 0..300 {
+        let b = std.bytes.Bytes.new()
+        for _ in 0..40 { n = (n * 48271) % 2147483647; b.push_byte((n % 256).to_u8()) }
+        let _ = read_head(b)
+        let _ = read_frame(mut b, 0)
+    }
+}
