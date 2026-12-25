@@ -1,0 +1,206 @@
+/// Pests: what each kind wants, and how it decides. Like everyone, they only fill in a wish.
+namespace rules
+
+/// A `Monkey` watches from its nest, chases anyone who carries something, and snatches it.
+/// `Goat`s stand in a row and shuffle to stay in front of whoever wants past.
+/// A `Pot` has something in it that leaps at whoever comes near while the lid is up.
+@derive(Copy, Eq, std.Json)
+pub enum Kin { Monkey, Goat, Pot }
+
+/// What a pest is doing. The page shows each one differently.
+@derive(Copy, Eq)
+pub enum Mind { Rest, Notice, Chase, Carry, Gloat, Home, Watch, Leap, Dizzy }
+
+/// None of them are as quick as a person, so running is always worth a try.
+const MONKEY_PACE: f32 = 0.93
+const MONKEY_LOADED: f32 = 0.8
+const GOAT_PACE: f32 = 0.7
+const POT_CRAWL: f32 = 0.42
+/// How far off a monkey notices someone, and how near a pot does.
+const MONKEY_SEES: f32 = 15.0
+const POT_SEES: f32 = 5.2
+/// How near something has to be to be shoved.
+const ARM: f32 = 2.0
+
+/// Decides what one pest does this tick.
+pub fn Trip.mind(mut t: Trip, mut w: World, k: u64) {
+    let q = t.pests[k]
+    let r = w.racers[q.who.to_u64()]
+    if r.out > 0.0 || r.stun > 0.0 { return }
+    q.calm = std.f32.max(0.0, q.calm - DT)
+    q.left -= DT
+    let wish = Wish {}
+    if q.mind == Mind.Dizzy { if q.left <= 0.0 { q.mind = Mind.Home } } else {
+        wish = match q.lair.kind { Kin.Monkey => t.monkey(mut w, mut q, r), Kin.Goat => t.goat(mut w, mut q, r), Kin.Pot => t.pot(mut w, mut q, r) }
+    }
+    // Lost or cut off, they give up and go back, as anyone would.
+    if q.mind != Mind.Rest && q.mind != Mind.Watch && q.mind != Mind.Dizzy && std.f32.hypot(wish.x, wish.z) > 0.3 && std.f32.hypot(r.vx, r.vz) < 1.0 { q.stuck += DT } else { q.stuck = std.f32.max(0.0, q.stuck - DT * 2.0) }
+    if q.stuck > 3.0 { q.stuck = 0.0; wish = Wish { back: true } }
+    w.racers[q.who.to_u64()].wish = wish
+    t.pests[k] = q
+}
+
+priv fn apart(r: Racer, x: f32, z: f32) -> f32 { std.f32.hypot(x - r.x, z - r.z) }
+
+/// Runs at a spot, over ledges and small gaps. Only the `rash` run off an edge.
+priv fn trot(w: World, r: Racer, x: f32, z: f32, pace: f32, rash: bool) -> Wish {
+    let d = std.f32.max(0.001, apart(r, x, z))
+    let (dx, dz) = ((x - r.x) / d, (z - r.z) / d)
+    let much = std.f32.min(1.0, d / 1.2) * pace
+    let wish = Wish { x: dx * much, z: dz * much }
+    if !r.on { return wish }
+    let ahead = w.floor(r.x + dx * 0.9, r.z + dz * 0.9).y - r.y
+    if ahead > STEP && ahead < 1.6 { wish.jump = true }
+    if ahead < -2.6 && !rash {
+        let over = w.floor(r.x + dx * 4.6, r.z + dz * 4.6).y - r.y
+        if d > 4.0 && over > -1.5 && over < 0.6 { if w.floor(r.x + dx * 0.5, r.z + dz * 0.5).y < r.y - 1.0 { wish.jump = true } } else { wish = Wish {} }
+    }
+    wish
+}
+
+/// Whether the player is on this pest's ground, give or take.
+priv fn Trip.visited(t: Trip, w: World, l: Lair, more: f32) -> bool {
+    let g = t.island.grounds[l.ground.to_u64()]
+    let me = w.racers[0]
+    me.out <= 0.0 && std.f32.abs(me.x - g.x) < g.half + more && std.f32.abs(me.z - g.z) < g.half + more && std.f32.abs(me.y - g.y) < 4.5
+}
+
+/// Goes back to where it lives, by way of the middle of its ground.
+priv fn Trip.homeward(t: Trip, w: World, l: Lair, r: Racer, pace: f32) -> Wish {
+    let g = t.island.grounds[l.ground.to_u64()]
+    if std.f32.abs(r.x - g.x) > g.half - 0.5 || std.f32.abs(r.z - g.z) > g.half - 0.5 { return trot(w, r, g.x, g.z, pace, false) }
+    trot(w, r, l.x, l.z, pace, false)
+}
+
+/// The nearest piece rolling about, if one is close.
+priv fn Trip.prize(t: Trip, r: Racer, reach: f32) -> Option<u64> {
+    let best = reach
+    let found: Option<u64> = .None
+    for i in 0..t.pieces.len() { let p = t.pieces[i]; let d = apart(r, p.x, p.z); if p.at == Where.Loose && d < best && std.f32.abs(p.y - r.y) < 3.0 { best = d; found = .Some(i) } }
+    found
+}
+
+/// Whether the player is close enough, and in front.
+priv fn within(r: Racer, me: Racer) -> bool {
+    let (fx, fz) = std.f32.sin_cos(r.face)
+    let d = apart(r, me.x, me.z)
+    me.out <= 0.0 && me.safe <= 0.0 && d < ARM && std.f32.abs(me.y - r.y) < 1.3 && r.rest <= 0.0 && (me.x - r.x) * fx + (me.z - r.z) * fz > d * 0.5
+}
+
+priv fn Trip.monkey(mut t: Trip, mut w: World, mut q: Pest, r: Racer) -> Wish {
+    let me = w.racers[0]
+    let far = apart(r, me.x, me.z)
+    let rich = (t.haul() > 0 || t.coins >= 5) && t.over == Over.No
+    let i = q.who.to_u64()
+    w.racers[i].boost = if q.holds > 0 { MONKEY_LOADED } else { MONKEY_PACE }
+    if q.holds > 0 {
+        q.mind = Mind.Carry
+        if apart(r, q.lair.x, q.lair.z) < 0.9 && r.on && r.y > q.lair.y - 0.3 {
+            let k = q.holds.to_u64() - 1
+            t.pieces[k] = Piece { at: Where.Nest, x: q.lair.x, y: q.lair.y, z: q.lair.z, age: 0.0, ..t.pieces[k] }
+            q.holds = 0
+            q.mind = Mind.Gloat
+            q.left = 2.6
+            w.say(NESTED, i, r, k.to_f32())
+        }
+        return t.homeward(w, q.lair, r, 1.0)
+    }
+    if t.prize(r, 10.0) is .Some(k) { if t.pieces[k].by == 0 || t.pieces[k].age > 1.8 { q.mind = Mind.Chase; q.left = std.f32.max(q.left, 1.0); return trot(w, r, t.pieces[k].x, t.pieces[k].z, 1.0, false) } }
+    match q.mind {
+        Mind.Notice => {
+            if q.left <= 0.0 { q.mind = Mind.Chase; q.left = 8.0 }
+            // Just enough to turn round.
+            Wish { x: (me.x - r.x) / std.f32.max(far, 0.1) * 0.15, z: (me.z - r.z) / std.f32.max(far, 0.1) * 0.15 }
+        }
+        Mind.Chase => {
+            if q.left <= 0.0 || !rich || !t.visited(w, q.lair, 9.0) { q.mind = Mind.Home; q.calm = 4.0; return Wish {} }
+            let wish = trot(w, r, me.x + me.vx * 0.25, me.z + me.vz * 0.25, 1.0, far < 3.2)
+            wish.shove = within(r, me)
+            wish
+        }
+        Mind.Gloat => { if q.left <= 0.0 { q.mind = Mind.Rest; q.calm = 5.0 }; Wish { jump: r.on && q.left > 0.6 } }
+        _ => {
+            q.mind = Mind.Rest
+            if q.calm <= 0.0 && rich && far < MONKEY_SEES && t.visited(w, q.lair, 2.0) { q.mind = Mind.Notice; q.left = 0.7; w.say(SPOTTED, i, r, 1.0) }
+            if apart(r, q.lair.x, q.lair.z) > 0.7 { t.homeward(w, q.lair, r, 0.6) } else { Wish {} }
+        }
+    }
+}
+
+priv fn Trip.goat(mut t: Trip, mut w: World, mut q: Pest, r: Racer) -> Wish {
+    let me = w.racers[0]
+    let link = t.island.links[q.lair.link.to_u64()].ends()
+    let (a, b) = (t.island.grounds[link.0.to_u64()], t.island.grounds[link.1.to_u64()])
+    // The way along the bridge, and the middle of the row.
+    let long = std.f32.hypot(b.x - a.x, b.z - a.z)
+    let (ax, az) = ((b.x - a.x) / long, (b.z - a.z) / long)
+    let count: u32 = 0
+    for o in t.pests { if o.lair.kind == Kin.Goat { count += 1 } }
+    let place = (q.lair.n.to_f32() - (count.to_f32() - 1.0) * 0.5) * 1.15
+    let (cx, cz) = (q.lair.x + az * place, q.lair.z - ax * place)
+    let u = (me.x - cx) * ax + (me.z - cz) * az
+    let s = (me.z - cz) * ax - (me.x - cx) * az
+    let i = q.who.to_u64()
+    w.racers[i].boost = GOAT_PACE
+    // They shuffle across to face whoever is coming, but never quite fast enough.
+    let room = std.f32.max(0.0, 2.3 - (count.to_f32() - 1.0) * 0.575)
+    let want = if std.f32.abs(u) < 13.0 && std.f32.abs(s) < 5.0 && me.out <= 0.0 { std.f32.clamp(s, -room, room) } else { 0.0 }
+    q.x += std.f32.clamp(want - q.x, -1.5 * DT, 1.5 * DT)
+    // One with something to keep stands behind the others.
+    let behind = if q.holds > 0 { -std.f32.signum(u) * 3.4 } else { 0.0 }
+    let (x, z) = (q.lair.x - az * q.x + ax * behind, q.lair.z + ax * q.x + az * behind)
+    let far = apart(r, me.x, me.z)
+    if q.holds == 0 { if t.prize(r, 4.0) is .Some(k) { if t.pieces[k].by == 0 { return trot(w, r, t.pieces[k].x, t.pieces[k].z, 1.0, false) } } }
+    match q.mind {
+        Mind.Notice => {
+            if q.left <= 0.0 { q.mind = Mind.Leap; q.left = 0.35 }
+            Wish { x: (me.x - r.x) / std.f32.max(far, 0.1) * 0.2, z: (me.z - r.z) / std.f32.max(far, 0.1) * 0.2 }
+        }
+        Mind.Leap => {
+            if q.left <= 0.0 { q.mind = Mind.Rest; q.calm = 1.7 }
+            Wish { x: (me.x - r.x) / std.f32.max(far, 0.1), z: (me.z - r.z) / std.f32.max(far, 0.1), shove: within(r, me) }
+        }
+        _ => {
+            q.mind = if q.holds > 0 { Mind.Carry } else { Mind.Rest }
+            if q.calm <= 0.0 && q.holds == 0 && far < 2.7 && me.out <= 0.0 && me.safe <= 0.0 && std.f32.abs(me.y - r.y) < 1.5 && t.over == Over.No { q.mind = Mind.Notice; q.left = 0.42; w.say(SPOTTED, i, r, 2.0) }
+            // Coming back from a swim, they go by way of the middle of the ground.
+            let g = t.island.grounds[q.lair.ground.to_u64()]
+            if std.f32.abs((r.x - q.lair.x) * az - (r.z - q.lair.z) * ax) > 2.6 { return trot(w, r, g.x, g.z, 1.0, false) }
+            if apart(r, x, z) < 0.25 { Wish {} } else { trot(w, r, x, z, 1.0, false) }
+        }
+    }
+}
+
+priv fn Trip.pot(mut t: Trip, mut w: World, mut q: Pest, r: Racer) -> Wish {
+    let me = w.racers[0]
+    let far = apart(r, me.x, me.z)
+    let i = q.who.to_u64()
+    w.racers[i].boost = 1.0
+    match q.mind {
+        Mind.Watch => {
+            if q.left <= 0.0 { q.mind = Mind.Rest; q.left = 1.9 }
+            if q.calm <= 0.0 && q.holds == 0 && far < POT_SEES && me.out <= 0.0 && me.safe <= 0.0 && std.f32.abs(me.y - r.y) < 2.0 && t.over == Over.No {
+                // It leaps at where they are heading, and cannot change its mind.
+                q.mind = Mind.Leap
+                q.left = 0.85
+                q.x = me.x + me.vx * 0.35
+                q.z = me.z + me.vz * 0.35
+                w.say(SPOTTED, i, r, 3.0)
+            }
+            Wish {}
+        }
+        Mind.Leap => {
+            if q.left <= 0.0 { q.mind = Mind.Dizzy; q.left = 1.4 }
+            let d = std.f32.max(0.1, apart(r, q.x, q.z))
+            Wish { x: (q.x - r.x) / d * std.f32.min(1.0, d), z: (q.z - r.z) / d * std.f32.min(1.0, d), jump: q.left > 0.8, shove: within(r, me) }
+        }
+        Mind.Rest => { if q.left <= 0.0 { q.mind = Mind.Watch; q.left = 2.4 }; Wish {} }
+        _ => {
+            if q.holds == 0 { if t.prize(r, 6.0) is .Some(k) { if t.pieces[k].by == 0 { w.racers[i].boost = 0.7; return trot(w, r, t.pieces[k].x, t.pieces[k].z, 1.0, false) } } }
+            w.racers[i].boost = POT_CRAWL
+            if apart(r, q.lair.x, q.lair.z) < 0.35 { q.mind = Mind.Rest; q.left = 1.9; return Wish {} }
+            q.mind = if q.holds > 0 { Mind.Carry } else { Mind.Home }
+            t.homeward(w, q.lair, r, 1.0)
+        }
+    }
+}

@@ -1,0 +1,227 @@
+/// Islands: a seed and a hardness always make the same one.
+/// An island is a grid of grounds joined by hand-designed pieces. One floor at each spot, so no two pieces share a cell or a gap.
+namespace rules
+
+/// How it looks. The page has its own way to draw each one.
+@derive(Copy, Eq, std.Json)
+pub enum Mood { Sand, Jungle, Volcano }
+
+/// How it is laid out. Each has its own plan in island_plans.blood.
+@derive(Copy, Eq, std.Json)
+pub enum Shape { Bay, Cone, Spine, Scatter, Twins }
+
+/// The pieces that join two grounds. Each is built in island_pieces.blood.
+@derive(Copy, Eq, std.Json)
+pub enum Span { Path, Climb, Stones, Ridge, Barrels, Rafts, Gate, Wave, Bridge, Dip, Gorge, Hooks }
+
+/// What a join may be. `Main` ones need no gear and stay dry until the end, so every high ground MUST be joined to the jetty by them alone.
+@derive(Copy, Eq, std.Json)
+pub enum Join { Easy, Main, Water, Low, Cut }
+
+/// How to get to a point. `n` in `Step` says which raft, hook or gate.
+@derive(Copy, Eq, std.Json)
+pub enum Act { Walk, Hop, Raft, Lay, Swing, Open, Perch }
+
+@derive(Copy, std.Json)
+pub struct Step { pub x: f32, pub z: f32, pub act: Act = Act.Walk, pub n: u32 = 0 }
+
+/// Somewhere wide enough to stop. The cross through its middle is always clear.
+@derive(Copy, std.Json)
+pub struct Ground {
+    pub x: f32, pub z: f32, pub y: f32, pub half: f32
+    /// Links from the jetty, and where someone who falls near here comes back, as a route point.
+    pub deep: u32 = 0, pub camp: u32 = 0
+    /// Which corners are taken, one bit each.
+    pub used: u32 = 0
+}
+
+@derive(std.Json)
+pub struct Link {
+    pub a: u32, pub b: u32, pub join: Join, pub span: Span
+    /// The gear it wants, and the lowest place on it, which says when the tide cuts it off.
+    pub needs: Gear, pub low: f32
+    /// How to cross from `a`, and from `b`.
+    pub way: Vec<Step>, pub back: Vec<Step>
+}
+
+/// Where a piece of loot lies, and how to get to it from the middle of its ground.
+@derive(Copy, std.Json)
+pub struct Find { pub ground: u32, pub x: f32, pub y: f32, pub z: f32, pub act: Act, pub hook: u32, pub gear: Gear, pub quirk: Quirk, pub seed: u32 }
+
+@derive(Copy, std.Json)
+pub struct Dot { pub x: f32, pub y: f32, pub z: f32 }
+
+/// A pest, and the place it comes back to. A goat stands on a link, and `n` is its place in the line.
+@derive(Copy, std.Json)
+pub struct Lair { pub kind: Kin, pub ground: u32, pub x: f32, pub y: f32, pub z: f32, pub link: u32 = 0, pub n: u32 = 0 }
+
+@derive(std.Json)
+pub struct Island {
+    pub seed: u32, pub hard: u32, pub mood: Mood, pub shape: Shape
+    pub level: Level
+    pub grounds: Vec<Ground>, pub links: Vec<Link>
+    pub finds: Vec<Find>, pub shells: Vec<Dot>, pub lairs: Vec<Lair>
+    /// Where the boat waits.
+    pub boat: Dot
+    /// Seconds until each rise of the tide starts. The last one covers the way home.
+    pub rises: Vec<f32>
+}
+
+pub const HARDEST: u32 = 5
+/// Heights that the tide covers one after the other. Everything above `SHORE` stays dry.
+pub const FLATS: f32 = -2.4
+pub const SHELF: f32 = -1.2
+pub const SHORE: f32 = 0.0
+/// How deep someone can wade before the sea has them.
+pub const WADE: f32 = 0.5
+/// The water at first, and after each rise.
+pub const WATERS: [f32; 4] = [-3.2, -1.6, -0.4, 1.0]
+/// Seconds each rise takes.
+pub const RISING: f32 = 10.0
+/// How far the jetty runs out from the middle of the first ground.
+pub const JETTY: f32 = 33.0
+
+/// Seeded numbers, apart from the race's own, so that an island never changes the way a race plays.
+@derive(Copy)
+pub struct Dice { s: u32 }
+@overflow(wrap)
+priv fn stir(a: u32, b: u32) -> u32 { (a ^ b) * 16777619 }
+pub fn Dice.new(seed: u32, salt: u32) -> Dice { Dice { s: stir(stir(stir(2166136261, seed), salt), seed >> 11) | 1 } }
+pub fn Dice.roll(mut d: Dice) -> f32 {
+    let s = d.s
+    s = s ^ (s << 13)
+    s = s ^ (s >> 17)
+    s = s ^ (s << 5)
+    d.s = s
+    (s >> 8).to_f32() / 16777216.0
+}
+/// A whole number under `n`.
+pub fn Dice.pick(mut d: Dice, n: u64) -> u64 { std.num.min((d.roll() * n.to_f32()).to_u64(), n - 1) }
+pub fn Dice.between(mut d: Dice, a: f32, b: f32) -> f32 { tidy(a + (b - a) * d.roll()) }
+/// 1 or -1.
+pub fn Dice.side(mut d: Dice) -> f32 { if d.roll() < 0.5 { -1.0 } else { 1.0 } }
+
+/// Short numbers keep the level file small, and come back from it unchanged.
+pub fn tidy(v: f32) -> f32 { std.f32.round(v * 100.0) / 100.0 }
+
+/// The water's height, `secs` seconds into a trip.
+pub fn Island.water(n: Island, secs: f32) -> f32 {
+    let y = WATERS[0]
+    for i in 0..3 {
+        let t = std.f32.clamp((secs - n.rises[i]) / RISING, 0.0, 1.0)
+        y += (WATERS[i + 1] - WATERS[i]) * t * t * (3.0 - 2.0 * t)
+    }
+    y
+}
+
+/// Seconds until the sea covers a height that someone could stand on, or a very long time if it never does.
+pub fn Island.dry(n: Island, y: f32) -> f32 {
+    for i in 0..3 {
+        if y >= WATERS[i + 1] - WADE { continue }
+        let t: f32 = 0.0
+        while t < RISING { if n.water(n.rises[i] + t) - WADE > y { return n.rises[i] + t }; t += DT }
+        return n.rises[i] + RISING
+    }
+    99999.0
+}
+
+/// Makes the island for a seed and a hardness.
+pub fn Island.make(seed: u32, hard: u32) -> Island {
+    let grade = std.num.clamp(hard, 1, HARDEST)
+    let dice = Dice.new(seed, grade)
+    let shape = [Shape.Bay, Shape.Cone, Shape.Spine, Shape.Scatter, Shape.Twins][dice.pick(5)]
+    let mood = if shape == Shape.Cone || dice.roll() < 0.12 { Mood.Volcano } else if dice.roll() < 0.5 { Mood.Sand } else { Mood.Jungle }
+    let long = 268.0 - 7.0 * grade.to_f32()
+    let n = Island {
+        seed, hard: grade, mood, shape
+        level: Level { name: "Island", place: "isle", colours: (match mood { Mood.Sand => "day", Mood.Jungle => "day", Mood.Volcano => "dusk" }), sea: WATERS[0] - WADE, finish: 1, blocks: [], route: [] }
+        grounds: [], links: [], finds: [], shells: [], lairs: [], boat: Dot { x: 0.0, y: 0.0, z: JETTY - 2.2 }
+        rises: [std.f32.round(long * 0.36), std.f32.round(long * 0.68), long - RISING]
+    }
+    n.plan(mut dice)
+    n.build_links(mut dice)
+    n.build_grounds(mut dice)
+    n.chart()
+    move n
+}
+
+/// The way round, for scenery and for coming back after a fall: out along every main link and home again.
+priv fn Island.chart(mut n: Island) {
+    n.level.route.push(Point { x: 0.0, z: JETTY - 7.0, save: true })
+    n.level.route.push(Point { x: 0.0, z: 14.0 })
+    let seen: Vec<bool> = [false for _ in n.grounds]
+    n.tour(0, mut seen)
+    // Low grounds have a camp too, reached from whatever they join.
+    for i in 0..n.grounds.len() {
+        if seen[i] { continue }
+        let via = n.toward(i.to_u32(), 0)
+        n.level.route.push(n.stand(via))
+        n.grounds[i].camp = n.level.route.len().to_u32()
+        n.level.route.push(n.stand(i.to_u32()))
+        n.level.route.push(n.stand(via))
+    }
+    n.level.route.push(n.stand(0))
+    n.level.finish = n.level.route.len().to_u32()
+    n.level.route.push(Point { x: 0.0, z: 13.0 })
+    // Two points in one place would have no direction between them.
+    let tidy_route: Vec<Point> = []
+    let moved: Vec<u32> = []
+    for p in n.level.route {
+        let last = tidy_route.len()
+        if last > 0 { if std.f32.hypot(tidy_route[last - 1].x - p.x, tidy_route[last - 1].z - p.z) <= 0.5 { moved.push(last.to_u32() - 1); continue } }
+        moved.push(last.to_u32())
+        tidy_route.push(p)
+    }
+    for g in mut n.grounds { g.camp = moved[g.camp.to_u64()] }
+    n.level.finish = moved[n.level.finish.to_u64()]
+    n.level.route = move tidy_route
+}
+
+priv fn Island.stand(n: Island, i: u32) -> Point { let g = n.grounds[i.to_u64()]; Point { x: g.x, z: g.z, wide: 0.4 } }
+
+priv fn Island.tour(mut n: Island, i: u32, mut seen: Vec<bool>) {
+    seen[i.to_u64()] = true
+    n.grounds[i.to_u64()].camp = n.level.route.len().to_u32()
+    n.level.route.push(n.stand(i))
+    for k in 0..n.links.len() {
+        let l = n.links[k].ends()
+        let to = if l.0 == i { l.1 } else if l.1 == i { l.0 } else { continue }
+        if seen[to.to_u64()] || !n.links[k].join.dry() { continue }
+        n.tour(to, mut seen)
+        n.level.route.push(n.stand(i))
+    }
+}
+
+pub fn Link.ends(l: Link) -> (u32, u32) { (l.a, l.b) }
+/// Whether anyone can use it until the very end.
+pub fn Join.dry(j: Join) -> bool { j == Join.Easy || j == Join.Main || j == Join.Water }
+
+/// How many links each ground is from `from`, using only links that `gear` can cross and that stay above `sea`. 999 is out of reach.
+pub fn Island.far(n: Island, from: u32, gear: Gear, sea: f32) -> Vec<u32> {
+    let out: Vec<u32> = [999u32 for _ in n.grounds]
+    out[from.to_u64()] = 0
+    let queue: Vec<u32> = [from]
+    let at: u64 = 0
+    while at < queue.len() {
+        let i = queue[at]
+        at += 1
+        for l in n.links {
+            if l.low <= sea || (l.needs != Gear.None && l.needs != gear) { continue }
+            let to = if l.a == i { l.b } else if l.b == i { l.a } else { continue }
+            if out[to.to_u64()] < 999 || n.grounds[to.to_u64()].y <= sea { continue }
+            out[to.to_u64()] = out[i.to_u64()] + 1
+            queue.push(to)
+        }
+    }
+    out
+}
+
+/// The next ground on the way from one to another without gear.
+priv fn Island.toward(n: Island, from: u32, to: u32) -> u32 {
+    let far = n.far(to, Gear.None, -99.0)
+    for l in n.links {
+        let next = if l.a == from { l.b } else if l.b == from { l.a } else { continue }
+        if l.needs == Gear.None && far[next.to_u64()] < far[from.to_u64()] { return next }
+    }
+    to
+}

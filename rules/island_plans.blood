@@ -1,0 +1,216 @@
+/// Where the grounds are on each shape of island, and what may join them. Rows run away from the jetty, 34 m or so apart.
+namespace rules
+
+/// Grounds and joins as they are planned, before anything has a real place.
+priv struct Sketch { cells: Vec<Cell>, joins: Vec<Tie> }
+@derive(Copy)
+priv struct Cell { c: i32, r: i32, y: f32 }
+@derive(Copy)
+priv struct Tie { a: u32, b: u32, join: Join }
+
+priv fn Sketch.at(mut s: Sketch, c: i32, r: i32, y: f32) -> u32 { s.cells.push(Cell { c, r, y }); s.cells.len().to_u32() - 1 }
+priv fn Sketch.join(mut s: Sketch, a: u32, b: u32, join: Join) { s.joins.push(Tie { a, b, join }) }
+
+/// Two arms round a lagoon that fills up first. Their tips nearly meet.
+priv fn bay(mut s: Sketch) {
+    let land = s.at(0, 0, SHORE)
+    let (l0, l1, l2, l3) = (s.at(-1, 0, SHORE), s.at(-1, 1, 1.2), s.at(-1, 2, 2.4), s.at(-1, 3, 4.8))
+    let (r0, r1, r2, r3) = (s.at(1, 0, SHORE), s.at(1, 1, SHORE), s.at(1, 2, 2.4), s.at(1, 3, 2.4))
+    let tip = s.at(0, 3, 4.8)
+    let (pool, deep) = (s.at(0, 1, FLATS), s.at(0, 2, FLATS))
+    s.join(land, l0, Join.Easy)
+    s.join(l0, l1, Join.Main)
+    s.join(l1, l2, Join.Main)
+    s.join(l2, l3, Join.Main)
+    s.join(land, r0, Join.Easy)
+    s.join(r0, r1, Join.Main)
+    s.join(r1, r2, Join.Main)
+    s.join(r2, r3, Join.Main)
+    s.join(r3, tip, Join.Main)
+    s.join(l3, tip, Join.Cut)
+    s.join(land, pool, Join.Low)
+    s.join(pool, deep, Join.Low)
+    s.join(pool, r1, Join.Low)
+    s.join(deep, l2, Join.Low)
+}
+
+/// A climb that winds round a cone, with a way straight up its face for anyone who can swing.
+priv fn cone(mut s: Sketch) {
+    let land = s.at(0, 0, SHORE)
+    let foot = s.at(0, 1, SHORE)
+    let (a, b, c, d) = (s.at(1, 1, 2.4), s.at(1, 2, 4.8), s.at(1, 3, 6.0), s.at(0, 3, 7.2))
+    let top = s.at(0, 2, 9.6)
+    let (e, f, g) = (s.at(-1, 1, SHORE), s.at(-1, 2, 1.2), s.at(-1, 3, 2.4))
+    let beach = s.at(1, 0, FLATS)
+    s.join(land, foot, Join.Easy)
+    s.join(foot, a, Join.Main)
+    s.join(a, b, Join.Main)
+    s.join(b, c, Join.Main)
+    s.join(c, d, Join.Main)
+    s.join(d, top, Join.Main)
+    s.join(foot, top, Join.Cut)
+    s.join(foot, e, Join.Easy)
+    s.join(e, f, Join.Main)
+    s.join(f, g, Join.Main)
+    s.join(g, d, Join.Cut)
+    s.join(land, beach, Join.Low)
+    s.join(beach, a, Join.Low)
+}
+
+/// One long back that climbs away from the sea, with ribs on either side and a beach that runs beside it for a while.
+priv fn spine(mut s: Sketch) {
+    let land = s.at(0, 0, SHORE)
+    let (a, b, c, d) = (s.at(0, 1, 2.4), s.at(0, 2, 4.8), s.at(0, 3, 7.2), s.at(0, 4, 9.6))
+    let (l1, l2, l3) = (s.at(-1, 1, SHORE), s.at(-1, 2, 2.4), s.at(-1, 3, 4.8))
+    let r2 = s.at(1, 2, 2.4)
+    let (sand, far) = (s.at(1, 0, FLATS), s.at(1, 1, FLATS))
+    s.join(land, a, Join.Easy)
+    s.join(a, b, Join.Main)
+    s.join(b, c, Join.Main)
+    s.join(c, d, Join.Main)
+    s.join(a, l1, Join.Main)
+    s.join(l1, l2, Join.Main)
+    s.join(l2, l3, Join.Cut)
+    s.join(c, l3, Join.Main)
+    s.join(b, r2, Join.Main)
+    s.join(land, sand, Join.Low)
+    s.join(sand, far, Join.Low)
+    s.join(far, r2, Join.Low)
+}
+
+/// Rocks in open water, with rafts and stones between them.
+priv fn scatter(mut s: Sketch) {
+    let land = s.at(0, 0, SHORE)
+    let mid = s.at(0, 1, SHORE)
+    let (a, b, c) = (s.at(1, 1, 1.2), s.at(1, 2, 2.4), s.at(1, 3, 3.6))
+    let (d, e, f) = (s.at(-1, 1, SHORE), s.at(-1, 2, 1.2), s.at(-2, 2, 2.4))
+    let top = s.at(0, 3, 4.8)
+    let lone = s.at(2, 1, 2.4)
+    let bar = s.at(0, 2, FLATS)
+    s.join(land, mid, Join.Easy)
+    s.join(mid, a, Join.Water)
+    s.join(a, b, Join.Water)
+    s.join(b, c, Join.Main)
+    s.join(c, top, Join.Water)
+    s.join(mid, d, Join.Water)
+    s.join(d, e, Join.Water)
+    s.join(e, f, Join.Main)
+    s.join(a, lone, Join.Cut)
+    s.join(mid, bar, Join.Low)
+    s.join(bar, b, Join.Low)
+    s.join(bar, e, Join.Low)
+}
+
+/// Two peaks with a drop between them, and a needle that joins their tops.
+priv fn twins(mut s: Sketch) {
+    let land = s.at(0, 0, SHORE)
+    let pass = s.at(0, 1, SHORE)
+    let (l1, l2, l3) = (s.at(-1, 1, 2.4), s.at(-1, 2, 4.8), s.at(-1, 3, 7.2))
+    let (r1, r2, r3) = (s.at(1, 1, 1.2), s.at(1, 2, 3.6), s.at(1, 3, 6.0))
+    let needle = s.at(0, 3, 7.2)
+    let dell = s.at(0, 2, SHELF)
+    let cove = s.at(-1, 0, FLATS)
+    s.join(land, pass, Join.Easy)
+    s.join(pass, l1, Join.Main)
+    s.join(l1, l2, Join.Main)
+    s.join(l2, l3, Join.Main)
+    s.join(pass, r1, Join.Main)
+    s.join(r1, r2, Join.Main)
+    s.join(r2, r3, Join.Main)
+    s.join(r3, needle, Join.Main)
+    s.join(l3, needle, Join.Cut)
+    s.join(pass, dell, Join.Low)
+    s.join(land, cove, Join.Low)
+    s.join(cove, l1, Join.Low)
+}
+
+/// Picks the plan for this shape, gives everything a real place, and chooses what joins what.
+pub fn Island.plan(mut n: Island, mut dice: Dice) {
+    let s = Sketch { cells: [], joins: [] }
+    match n.shape { Shape.Bay => bay(mut s), Shape.Cone => cone(mut s), Shape.Spine => spine(mut s), Shape.Scatter => scatter(mut s), Shape.Twins => twins(mut s) }
+    // Half of them are the other way round.
+    let flip = dice.roll() < 0.5
+    // Rows and columns are never quite evenly spaced, so that the grid does not show.
+    let xs: Vec<f32> = [0.0 for _ in 0..5]
+    let zs: Vec<f32> = [0.0 for _ in 0..5]
+    for i in 1..3 { xs[2 + i] = xs[1 + i] + dice.between(32.0, 38.0); xs[2 - i] = xs[3 - i] - dice.between(32.0, 38.0) }
+    for i in 1..5 { zs[i] = zs[i - 1] - dice.between(32.0, 38.0) }
+    for c in s.cells {
+        let col = (2 + (if flip { -c.c } else { c.c })).to_u64()
+        n.grounds.push(Ground { x: tidy(xs[col]), z: tidy(zs[c.r.to_u64()]), y: c.y, half: if c.r == 0 && c.c == 0 { 9.5 } else { dice.between(8.4, 10.2) } })
+    }
+    for t in s.joins { n.links.push(Link { a: t.a, b: t.b, join: t.join, span: Span.Path, needs: Gear.None, low: 0.0, way: [], back: [] }) }
+    let deep = n.far(0, Gear.None, -99.0)
+    for i in 0..n.grounds.len() { n.grounds[i].deep = deep[i] }
+    // Grounds that need gear still have a depth, one further than whatever they join.
+    for l in n.links { for (to, from) in [(l.a, l.b), (l.b, l.a)] { if n.grounds[to.to_u64()].deep == 999 && n.grounds[from.to_u64()].deep < 999 { n.grounds[to.to_u64()].deep = n.grounds[from.to_u64()].deep + 1 } } }
+    let used: Vec<f32> = [0.0 for _ in 0..12]
+    // A gang of goats needs a bridge to stand on, so one is always looked for first.
+    let bridge: Option<u64> = .None
+    let best: f32 = 0.0
+    for k in 0..n.links.len() {
+        let l = n.links[k].ends()
+        if n.links[k].join != Join.Main && n.links[k].join != Join.Water || !fits(Span.Bridge, n.gap(l.0, l.1), n.grounds[l.0.to_u64()].y, n.grounds[l.1.to_u64()].y) { continue }
+        let want = dice.roll() + 0.01
+        if want > best { best = want; bridge = .Some(k) }
+    }
+    for k in 0..n.links.len() {
+        let (a, b) = n.links[k].ends()
+        let (ya, yb) = (n.grounds[a.to_u64()].y, n.grounds[b.to_u64()].y)
+        let long = n.gap(a, b)
+        let span = Span.Path
+        if bridge is .Some(at) && at == k { span = Span.Bridge } else {
+            let best: f32 = -1.0
+            for s in n.links[k].join.choices() {
+                if !fits(s, long, ya, yb) { continue }
+                let want = (0.15 + dice.roll()) / (1.0 + used[s.slot()] * 2.5)
+                if want > best { best = want; span = s }
+            }
+        }
+        used[span.slot()] += 1.0
+        n.links[k].span = span
+        n.links[k].needs = match span { Span.Gorge => Gear.Plank, Span.Hooks => Gear.Grapple, _ => Gear.None }
+    }
+}
+
+/// How far apart the edges of two grounds are.
+pub fn Island.gap(n: Island, a: u32, b: u32) -> f32 {
+    let p = n.grounds[a.to_u64()]
+    let q = n.grounds[b.to_u64()]
+    std.f32.max(std.f32.abs(p.x - q.x), std.f32.abs(p.z - q.z)) - p.half - q.half
+}
+
+priv fn Span.slot(s: Span) -> u64 {
+    match s { Span.Path => 0, Span.Climb => 1, Span.Stones => 2, Span.Ridge => 3, Span.Barrels => 4, Span.Rafts => 5, Span.Gate => 6, Span.Wave => 7, Span.Bridge => 8, Span.Dip => 9, Span.Gorge => 10, Span.Hooks => 11 }
+}
+
+priv fn Join.choices(j: Join) -> Vec<Span> {
+    match j {
+        Join.Easy => [Span.Path, Span.Stones, Span.Climb]
+        Join.Main => [Span.Climb, Span.Ridge, Span.Barrels, Span.Rafts, Span.Gate, Span.Wave, Span.Stones, Span.Path]
+        Join.Water => [Span.Rafts, Span.Stones, Span.Rafts, Span.Ridge]
+        Join.Low => [Span.Dip, Span.Path, Span.Stones, Span.Climb]
+        Join.Cut => [Span.Gorge, Span.Hooks]
+    }
+}
+
+/// Whether a piece can join two heights across a gap.
+priv fn fits(s: Span, long: f32, ya: f32, yb: f32) -> bool {
+    let up = std.f32.abs(yb - ya)
+    // What is left level once a ramp has made up the difference.
+    let flat = long - up / RAMP
+    match s {
+        Span.Path => up <= long * 0.42
+        Span.Climb => up >= 1.8 && up <= (long / 3.0) * 1.2
+        Span.Stones => up <= 2.4
+        Span.Ridge => flat >= 9.5
+        Span.Barrels => flat >= 9.0
+        Span.Rafts => up <= 2.4
+        Span.Gate => flat >= 11.5
+        Span.Wave => ya == SHORE && yb == SHORE
+        Span.Bridge => flat >= 9.0
+        Span.Dip => ya >= SHORE && yb >= SHORE && up <= 1.2
+        Span.Gorge => up <= 2.4
+        Span.Hooks => long >= 12.0
+    }
+}

@@ -1,0 +1,351 @@
+/// One trip to an island: what the player finds, what is done to it, and whether it gets home.
+/// The player and the pests are racers in an ordinary `World`. A `Trip` holds everything a race does not have.
+namespace rules
+
+/// Where a piece of loot is. It is always in exactly one place, so it cannot be copied or lost by accident.
+@derive(Copy, Eq)
+pub enum Where { Lying, Haul, Held, Nest, Loose, Gone }
+
+@derive(Copy)
+pub struct Piece {
+    pub gear: Gear, pub quirk: Quirk, pub seed: u32
+    pub at: Where = Where.Lying
+    /// The racer who has it, or who dropped it.
+    pub by: u32 = 0
+    /// When it was picked up. The newest is the first to be knocked loose.
+    pub since: u32 = 0
+    pub x: f32, pub y: f32, pub z: f32
+    pub vx: f32 = 0.0, pub vy: f32 = 0.0, pub vz: f32 = 0.0, pub age: f32 = 0.0
+}
+
+/// A shell that has been knocked out of someone's hands.
+@derive(Copy)
+pub struct Spilt { pub x: f32, pub y: f32, pub z: f32, pub vx: f32, pub vy: f32, pub vz: f32, pub age: f32 = 0.0 }
+
+@derive(Copy, Eq)
+pub enum Over { No, Back, Caught }
+
+@derive(Copy)
+pub struct Pest {
+    pub lair: Lair, pub who: u32
+    pub mind: Mind = Mind.Rest
+    /// Seconds left of what it is doing, and until it will bother anyone again.
+    pub left: f32 = 0.0, pub calm: f32 = 0.0
+    /// The piece it has, counting from 1.
+    pub holds: u32 = 0
+    /// Where it is leaping to. A goat keeps how far its row has shuffled in `x`.
+    pub x: f32 = 0.0, pub z: f32 = 0.0
+    /// How long it has been getting nowhere, and whether it still has shells of its own to lose.
+    pub stuck: f32 = 0.0, pub hoard: bool = true
+}
+
+pub struct Trip {
+    pub island: Island
+    pub clock: u32, pub water: f32
+    pub pieces: Vec<Piece>, pub pests: Vec<Pest>
+    /// Which shells are still there, and any that are rolling about.
+    pub shells: Vec<bool>, pub spilt: Vec<Spilt>
+    pub coins: u32
+    pub over: Over, pub banked: bool
+    /// Seconds spent standing in the boat.
+    pub boat: f32
+    /// The ground the player was last on.
+    pub here: u32
+    pub robbed: u32
+    /// Seconds until the player can be told again that their hands are full.
+    hush: f32
+    dice: Dice
+}
+
+/// Things worth a sound or a word. `force` is the piece they happened to, or how many shells.
+pub const SPILT: u32 = 40
+pub const FOUND: u32 = 41
+pub const SHELL: u32 = 42
+pub const ROBBED: u32 = 43
+pub const SCATTERED: u32 = 44
+pub const WASHED: u32 = 45
+pub const TIDE_SOON: u32 = 46
+pub const TIDE_RISES: u32 = 47
+pub const SPOTTED: u32 = 48
+pub const ABOARD: u32 = 49
+pub const CAUGHT: u32 = 50
+pub const SWAPPED: u32 = 51
+pub const NESTED: u32 = 52
+pub const FULL: u32 = 53
+pub const DROVE_OFF: u32 = 54
+
+pub const MOST_HAUL: u64 = 3
+/// Seconds of warning before each rise.
+pub const WARNING: f32 = 15.0
+/// Seconds to stand in the boat before it leaves.
+pub const BOARDING: f32 = 1.5
+const SPILL: u32 = 5
+const GRAB: f32 = 1.35
+
+/// Sets a fresh `World` up for a trip. It MUST have one racer for the player and one for each lair.
+pub fn Trip.start(move island: Island, mut w: World, gear: Gear) -> Trip {
+    w.roam = true
+    w.equip(0, gear)
+    w.countdown = 0
+    let pests: Vec<Pest> = []
+    for k in 0..std.num.min(island.lairs.len(), w.racers.len() - 1) {
+        let l = island.lairs[k]
+        let i = k + 1
+        let g = island.grounds[l.ground.to_u64()]
+        w.racers[i] = Racer { x: l.x, y: l.y, z: l.z, ground: l.y, face: std.f32.atan2(g.x - l.x, g.z - l.z), save: g.camp, leg: g.camp }
+        pests.push(Pest { lair: l, who: i.to_u32(), left: 1.0 + 0.37 * k.to_f32() })
+    }
+    let pieces: Vec<Piece> = [Piece { gear: f.gear, quirk: f.quirk, seed: f.seed, x: f.x, y: f.y, z: f.z } for f in island.finds]
+    let shells: Vec<bool> = [true for _ in island.shells]
+    let dice = Dice.new(island.seed, 77)
+    let t = Trip { water: WATERS[0], clock: 0, pieces: move pieces, pests: move pests, shells: move shells, spilt: [], coins: 0, over: Over.No, banked: false, boat: 0.0, here: 0, robbed: 0, hush: 0.0, dice, island: move island }
+    move t
+}
+
+pub fn Trip.secs(t: Trip) -> f32 { t.clock.to_f32() * DT }
+/// How many pieces the player has.
+pub fn Trip.haul(t: Trip) -> u64 { let n: u64 = 0; for p in t.pieces { if p.at == Where.Haul { n += 1 } }; n }
+
+/// The piece the player picked up last, or first of the least strange if `plain`.
+priv fn Trip.pick(t: Trip, plain: bool) -> Option<u64> {
+    let best: Option<u64> = .None
+    let score: u32 = 0
+    for i in 0..t.pieces.len() {
+        let p = t.pieces[i]
+        if p.at != Where.Haul { continue }
+        let s = if plain { 9 - p.quirk.rare() } else { p.since + 1 }
+        if s > score { score = s; best = .Some(i) }
+    }
+    best
+}
+
+/// Moves everything on by one tick.
+pub fn Trip.step(mut t: Trip, mut w: World) {
+    if t.over == Over.No { t.clock += 1 }
+    let secs = t.secs()
+    t.water = t.island.water(secs)
+    w.level.sea = t.water - WADE
+    t.mark_camp(mut w)
+    for k in 0..t.pests.len() { t.mind(mut w, k) }
+    if t.over != Over.No { w.racers[0].wish = Wish {} }
+    w.step()
+    t.hush = std.f32.max(0.0, t.hush - DT)
+    let heard: Vec<Event> = [e for e in w.events]
+    for e in heard { t.hear(mut w, e) }
+    if t.over == Over.No {
+        for i in 0..3 {
+            if t.clock == ((t.island.rises[i] - WARNING) * 60.0).to_u32() { w.say(TIDE_SOON, 0, w.racers[0], i.to_f32()) }
+            if t.clock == (t.island.rises[i] * 60.0).to_u32() { w.say(TIDE_RISES, 0, w.racers[0], i.to_f32()) }
+        }
+        t.gather(mut w)
+        t.board(mut w)
+    }
+    t.tumble(mut w)
+    t.snatch(mut w)
+}
+
+/// Remembers which ground to come back to: the last one stood on that is still above the water.
+priv fn Trip.mark_camp(mut t: Trip, mut w: World) {
+    let r = w.racers[0]
+    if r.on && r.out <= 0.0 {
+        for i in 0..t.island.grounds.len() {
+            let g = t.island.grounds[i]
+            if std.f32.abs(r.x - g.x) < g.half && std.f32.abs(r.z - g.z) < g.half && r.y > g.y - 0.6 { t.here = i.to_u32() }
+        }
+        if r.z > t.island.grounds[0].half { t.here = 0 }
+    }
+    if t.island.grounds[t.here.to_u64()].y <= w.level.sea {
+        for l in t.island.links { let to = if l.a == t.here { l.b } else if l.b == t.here { l.a } else { continue }; if t.island.grounds[to.to_u64()].y > w.level.sea { t.here = to; break } }
+    }
+    let camp = t.island.grounds[t.here.to_u64()].camp
+    w.racers[0].save = camp
+}
+
+/// Works out what a shove, a fall or a splash did to anything being carried.
+priv fn Trip.hear(mut t: Trip, mut w: World, e: Event) {
+    let r = w.racers[e.who.to_u64()]
+    if e.cue == SPILT {
+        let long = std.f32.max(0.01, std.f32.hypot(r.vx, r.vz))
+        let (fx, fz) = (r.vx / long, r.vz / long)
+        if e.who == 0 {
+            if t.pick(false) is .Some(k) { t.drop(k, 0, r, fx, fz) } else { t.scatter(mut w, r, fx, fz) }
+            return
+        }
+        let k = e.who.to_u64() - 1
+        w.say(DROVE_OFF, e.who.to_u64(), r, 1.0)
+        if t.pests[k].holds > 0 { t.drop(t.pests[k].holds.to_u64() - 1, e.who, r, fx, fz); t.pests[k].holds = 0 } else if t.pests[k].lair.kind == Kin.Pot && t.pests[k].hoard {
+            t.pests[k].hoard = false
+            for _ in 0..SPILL { t.toss(r, fx, fz) }
+        }
+        t.pests[k].mind = Mind.Dizzy
+        t.pests[k].left = 1.3
+        t.pests[k].calm = 3.5
+    }
+    if e.cue == SPLASHED {
+        if e.who == 0 {
+            if t.over != Over.No { return }
+            if t.pick(false) is .Some(k) { t.wash(mut w, k) } else if t.coins > 0 { let n = std.num.min(t.coins, SPILL); t.coins -= n; w.say(SCATTERED, 0, r, n.to_f32()) }
+            return
+        }
+        let k = e.who.to_u64() - 1
+        if t.pests[k].holds > 0 { t.wash(mut w, t.pests[k].holds.to_u64() - 1); t.pests[k].holds = 0 }
+        // Long enough to notice that it has gone.
+        w.racers[e.who.to_u64()].out = 5.0
+        t.pests[k].mind = Mind.Rest
+        t.pests[k].calm = 1.0
+        t.pests[k].stuck = 0.0
+    }
+}
+
+priv fn Trip.drop(mut t: Trip, k: u64, who: u32, r: Racer, fx: f32, fz: f32) {
+    let wide = (t.dice.roll() - 0.5) * 4.0
+    t.pieces[k] = Piece { at: Where.Loose, by: who, x: r.x, y: r.y + 1.0, z: r.z, vx: fx * 2.5 - fz * wide, vy: 5.5, vz: fz * 2.5 + fx * wide, age: 0.0, ..t.pieces[k] }
+}
+
+priv fn Trip.toss(mut t: Trip, r: Racer, fx: f32, fz: f32) {
+    let (s, c) = std.f32.sin_cos(t.dice.roll() * std.f32.TAU)
+    let hard = 2.0 + 2.5 * t.dice.roll()
+    t.spilt.push(Spilt { x: r.x, y: r.y + 1.0, z: r.z, vx: fx * 3.0 + s * hard, vy: 6.0 + 2.0 * t.dice.roll(), vz: fz * 3.0 + c * hard })
+}
+
+/// With nothing better to lose, some shells go flying. They can be picked up again for a while.
+priv fn Trip.scatter(mut t: Trip, mut w: World, r: Racer, fx: f32, fz: f32) {
+    let n = std.num.min(t.coins, SPILL)
+    if n == 0 { return }
+    t.coins -= n
+    for _ in 0..n { t.toss(r, fx, fz) }
+    w.say(SCATTERED, 0, r, n.to_f32())
+}
+
+/// The sea puts a piece back where it was found, unless that is under water too.
+priv fn Trip.wash(mut t: Trip, mut w: World, k: u64) {
+    let f = t.island.finds[k]
+    t.pieces[k] = Piece { at: if f.y > w.level.sea { Where.Lying } else { Where.Gone }, x: f.x, y: f.y, z: f.z, vx: 0.0, vy: 0.0, vz: 0.0, age: 0.0, ..t.pieces[k] }
+    w.say(WASHED, 0, w.racers[0], k.to_f32())
+}
+
+priv fn near(r: Racer, x: f32, y: f32, z: f32, reach: f32) -> bool { r.stun <= 0.0 && r.out <= 0.0 && std.f32.hypot(r.x - x, r.z - z) < reach && std.f32.abs(r.y - y) < 1.5 }
+
+/// The player picks up whatever they touch.
+priv fn Trip.gather(mut t: Trip, mut w: World) {
+    let r = w.racers[0]
+    for k in 0..t.pieces.len() {
+        let p = t.pieces[k]
+        if p.at != Where.Lying && p.at != Where.Loose && p.at != Where.Nest { continue }
+        if p.at == Where.Loose && p.age < (if p.by == 0 { 1.5 } else { 0.3 }) || !near(r, p.x, p.y, p.z, GRAB) { continue }
+        if t.haul() >= MOST_HAUL {
+            let .Some(worst) = t.pick(true) else { continue }
+            if t.pieces[worst].quirk.rare() >= p.quirk.rare() {
+                if t.hush <= 0.0 { t.hush = 6.0; w.say(FULL, 0, r, k.to_f32()) }
+                continue
+            }
+            // A stranger piece takes the place of the plainest.
+            let (fx, fz) = std.f32.sin_cos(r.face)
+            t.drop(worst, 0, r, -fx, -fz)
+            w.say(SWAPPED, 0, r, worst.to_f32())
+        }
+        t.pieces[k].at = Where.Haul
+        t.pieces[k].by = 0
+        t.pieces[k].since = t.clock
+        w.say(FOUND, 0, r, k.to_f32())
+    }
+    let got: u32 = 0
+    for k in 0..t.shells.len() { let d = t.island.shells[k]; if t.shells[k] && near(r, d.x, d.y, d.z, 1.25) { t.shells[k] = false; got += 1 } }
+    let kept: Vec<Spilt> = []
+    for s in t.spilt { if s.age > 0.8 && near(r, s.x, s.y, s.z, 1.25) { got += 1 } else { kept.push(s) } }
+    t.spilt = move kept
+    if got > 0 { t.coins += got; w.say(SHELL, 0, r, got.to_f32()) }
+}
+
+/// Pests pick up what they have knocked loose.
+priv fn Trip.snatch(mut t: Trip, mut w: World) {
+    for i in 0..t.pests.len() {
+        let q = t.pests[i]
+        if q.holds > 0 || q.mind == Mind.Dizzy { continue }
+        let r = w.racers[q.who.to_u64()]
+        for k in 0..t.pieces.len() {
+            let p = t.pieces[k]
+            if p.at != Where.Loose || p.age < (if p.by == q.who { 2.0 } else { 0.4 }) || !near(r, p.x, p.y, p.z, GRAB) { continue }
+            t.pieces[k].at = Where.Held
+            t.pieces[k].by = q.who
+            t.pests[i].holds = k.to_u32() + 1
+            t.pests[i].mind = Mind.Carry
+            t.pests[i].stuck = 0.0
+            t.robbed += 1
+            w.say(ROBBED, q.who.to_u64(), r, k.to_f32())
+            break
+        }
+    }
+}
+
+priv fn fall(w: World, mut x: f32, mut y: f32, mut z: f32, mut vx: f32, mut vy: f32, mut vz: f32) {
+    vy -= GRAVITY * DT
+    // Nothing loose goes through a wall.
+    let into = w.floor(x + vx * DT, z + vz * DT).y
+    if into > y + 0.6 { vx = -vx * 0.4; vz = -vz * 0.4 }
+    x += vx * DT
+    y += vy * DT
+    z += vz * DT
+    let f = w.floor(x, z)
+    if vy <= 0.0 && y <= f.y && f.y - y < 0.75 {
+        y = f.y
+        vy = if vy < -5.0 { -vy * 0.35 } else { 0.0 }
+        let v = if f.raft == NO_RAFT { 0.0 } else { w.raft_v[f.raft.to_u64()] }
+        let along = f.raft != NO_RAFT && w.level.rafts[f.raft.to_u64()].turned
+        vx = vx * 0.8 + (if along { 0.0 } else { v * 0.2 })
+        vz = vz * 0.8 + (if along { v * 0.2 } else { 0.0 })
+    }
+}
+
+/// Loose things fall, roll and sink.
+priv fn Trip.tumble(mut t: Trip, mut w: World) {
+    for k in 0..t.pieces.len() {
+        let p = t.pieces[k]
+        if p.at == Where.Haul || p.at == Where.Gone { continue }
+        if p.at == Where.Held { let r = w.racers[p.by.to_u64()]; p.x = r.x; p.y = r.y; p.z = r.z; t.pieces[k] = p; continue }
+        if p.at == Where.Loose { p.age += DT; fall(w, mut p.x, mut p.y, mut p.z, mut p.vx, mut p.vy, mut p.vz) }
+        t.pieces[k] = p
+        if p.y < w.level.sea { t.wash(mut w, k) }
+    }
+    for k in 0..t.spilt.len() { let s = t.spilt[k]; s.age += DT; fall(w, mut s.x, mut s.y, mut s.z, mut s.vx, mut s.vy, mut s.vz); t.spilt[k] = s }
+    let sea = w.level.sea
+    t.spilt.retain({ s => s.age < 8.0 && s.y > sea })
+}
+
+/// Going home. Standing in the boat for a moment is enough, and the sea ends the trip for anyone who is not in it.
+priv fn Trip.board(mut t: Trip, mut w: World) {
+    let r = w.racers[0]
+    let aboard = r.on && r.out <= 0.0 && std.f32.hypot(r.x - t.island.boat.x, r.z - t.island.boat.z) < 1.6
+    t.boat = if aboard && r.stun <= 0.0 { t.boat + DT } else { std.f32.max(0.0, t.boat - DT * 2.0) }
+    if t.boat >= BOARDING || (aboard && w.level.sea >= SHORE) { t.over = Over.Back; w.say(ABOARD, 0, r, t.haul().to_f32()); return }
+    if w.level.sea < SHORE { return }
+    t.over = Over.Caught
+    for p in mut t.pieces { if p.at != Where.Gone { p.at = Where.Gone } }
+    for q in mut t.pests { q.holds = 0 }
+    t.coins = 0
+    w.say(CAUGHT, 0, r, 1.0)
+}
+
+/// Adds the haul to a stash, once. Pieces that do not fit are paid for in shells. Says how many were kept, or nothing if there is no haul to bank.
+pub fn Trip.bank(mut t: Trip, mut s: Stash) -> Option<u32> {
+    if t.over != Over.Back || t.banked { return .None }
+    t.banked = true
+    let kept: u32 = 0
+    let paid = t.coins
+    for p in t.pieces { if p.at == Where.Haul { if s.keep(p.gear, p.quirk, p.seed) { kept += 1 } else { paid += 10 * (1 + p.quirk.rare()) } } }
+    s.coins = std.num.min(MOST_COINS, s.coins + paid)
+    if t.haul() > 0 { s.hauls = std.num.min(MOST_COINS, s.hauls + 1) }
+    .Some(kept)
+}
+
+@overflow(wrap)
+priv fn blend(h: u32, x: u32) -> u32 { (h ^ x) * 16777619 }
+
+/// A fingerprint of the trip and the world it is in.
+pub fn Trip.print(t: Trip, w: World) -> u32 {
+    let h = w.print()
+    for v in [t.clock, t.coins, t.robbed, t.here, t.water.to_bits(), t.boat.to_bits(), t.dice.s] { h = blend(h, v) }
+    for p in t.pieces { for v in [p.x.to_bits(), p.y.to_bits(), p.z.to_bits(), p.by, p.since, (match p.at { Where.Lying => 0u32, Where.Haul => 1, Where.Held => 2, Where.Nest => 3, Where.Loose => 4, Where.Gone => 5 })] { h = blend(h, v) } }
+    for q in t.pests { for v in [q.holds, q.left.to_bits(), q.calm.to_bits(), q.x.to_bits()] { h = blend(h, v) } }
+    h
+}

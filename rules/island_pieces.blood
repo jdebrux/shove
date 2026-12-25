@@ -1,0 +1,301 @@
+/// The hand-designed pieces that islands are built from. Each is drawn once, looking along `u` with `s` to the side, and turned to fit.
+namespace rules
+
+/// How steep a ramp is.
+pub const RAMP: f32 = 0.5
+/// A piece never fills its ends wider than this, so the cross through a ground stays clear.
+const LANE: f32 = 3.0
+
+/// The gap between two grounds: a corner, the way it runs, how long it is, and the height at each end.
+@derive(Copy)
+priv struct Frame { x: f32, z: f32, dx: f32, dz: f32, long: f32, y0: f32, y1: f32 }
+
+priv fn Frame.spot(f: Frame, u: f32, s: f32) -> Spot { Spot { x: tidy(f.x + f.dx * u - f.dz * s), z: tidy(f.z + f.dz * u + f.dx * s) } }
+priv fn Frame.top(f: Frame) -> f32 { std.f32.max(f.y0, f.y1) }
+
+priv fn block(mut n: Island, f: Frame, u0: f32, u1: f32, s0: f32, s1: f32, y: f32, look: Look) {
+    let (p, q) = (f.spot(u0, s0), f.spot(u1, s1))
+    n.level.blocks.push(Block { x0: std.f32.min(p.x, q.x), x1: std.f32.max(p.x, q.x), z0: std.f32.min(p.z, q.z), z1: std.f32.max(p.z, q.z), y: tidy(y), look })
+}
+priv fn ramp(mut n: Island, f: Frame, u0: f32, u1: f32, half: f32, ya: f32, yb: f32) {
+    let (p, q) = (f.spot(u0, -half), f.spot(u1, half))
+    let on = f.dx + f.dz > 0.0
+    n.level.ramps.push(Ramp { x0: std.f32.min(p.x, q.x), x1: std.f32.max(p.x, q.x), z0: std.f32.min(p.z, q.z), z1: std.f32.max(p.z, q.z), y0: tidy(if on { ya } else { yb }), y1: tidy(if on { yb } else { ya }), turned: f.dx != 0.0 })
+}
+priv fn rail(mut n: Island, f: Frame, u0: f32, u1: f32, s: f32, y: f32) {
+    if u1 - u0 < 0.8 { return }
+    let (p, q) = (f.spot(u0, s), f.spot(u1, s))
+    n.level.rails.push(Rail { x0: p.x, z0: p.z, x1: q.x, z1: q.z, y: tidy(y) })
+}
+/// A line of shells to follow. They settle on whatever is under them.
+priv fn trail(mut n: Island, f: Frame, u0: f32, u1: f32, s: f32, count: u32) {
+    for i in 0..count { let p = f.spot(u0 + (u1 - u0) * (i.to_f32() + 0.5) / count.to_f32(), s); n.shells.push(Dot { x: p.x, y: NOTHING, z: p.z }) }
+}
+/// Shells over a jump, to show where it goes.
+priv fn arc(mut n: Island, f: Frame, u: f32, s: f32, y: f32) { let p = f.spot(u, s); n.shells.push(Dot { x: p.x, y: tidy(y + 1.5), z: p.z }) }
+
+/// Ramps up from a lower end, and says where the level part starts and stops.
+priv fn lead(mut n: Island, f: Frame, y: f32, half: f32) -> (f32, f32) {
+    let (up, down) = ((y - f.y0) / RAMP, (y - f.y1) / RAMP)
+    if up > 0.05 { ramp(mut n, f, 0.0, up, half, f.y0, y) }
+    if down > 0.05 { ramp(mut n, f, f.long - down, f.long, half, y, f.y1) }
+    (up, f.long - down)
+}
+
+priv fn go(f: Frame, u: f32, s: f32, act: Act, n: u32) -> Step { let p = f.spot(u, s); Step { x: p.x, z: p.z, act, n } }
+
+/// Builds every link.
+pub fn Island.build_links(mut n: Island, mut dice: Dice) {
+    for k in 0..n.links.len() {
+        let (a, b) = n.links[k].ends()
+        let p = n.grounds[a.to_u64()]
+        let q = n.grounds[b.to_u64()]
+        let (dx, dz) = if std.f32.abs(q.x - p.x) > std.f32.abs(q.z - p.z) { (std.f32.signum(q.x - p.x), 0.0f32) } else { (0.0f32, std.f32.signum(q.z - p.z)) }
+        let f = Frame { x: p.x + dx * p.half, z: p.z + dz * p.half, dx, dz, long: tidy(n.gap(a, b)), y0: p.y, y1: q.y }
+        let way: Vec<Step> = []
+        let low = std.f32.min(p.y, q.y)
+        match n.links[k].span {
+            Span.Path => path(mut n, f, mut dice, mut way)
+            Span.Climb => climb(mut n, f, mut dice, mut way)
+            Span.Stones => stones(mut n, f, mut dice, mut way)
+            Span.Ridge => ridge(mut n, f, mut dice, mut way)
+            Span.Barrels => barrels(mut n, f, mut dice, mut way)
+            Span.Rafts => rafts(mut n, f, mut dice, mut way)
+            Span.Wave => wave(mut n, f, mut dice, mut way)
+            Span.Bridge => bridge(mut n, f, k, mut way)
+            Span.Dip => { dip(mut n, f, mut way); low = std.f32.min(low, FLATS) }
+            Span.Gorge => gorge(mut n, f, mut way)
+            Span.Hooks => hooks(mut n, f, mut way)
+            Span.Gate => n.links[k].back = gate(mut n, f, mut dice, mut way)
+        }
+        n.links[k].low = low
+        if n.links[k].back.len() == 0 {
+            // The way back is the way there, except that each act belongs to the step it leads into.
+            let back: Vec<Step> = []
+            for i in 0..way.len() { let from = way.len() - 1 - i; let into = if from + 1 < way.len() { way[from + 1] } else { Step { x: 0.0, z: 0.0 } }; back.push(Step { x: way[from].x, z: way[from].z, act: into.act, n: into.n }) }
+            n.links[k].back = move back
+        }
+        n.links[k].way = move way
+    }
+}
+
+/// A plain way up or across. Some have rocks to weave round, and some a low wall to hop.
+priv fn path(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) {
+    if std.f32.abs(f.y1 - f.y0) > 0.05 {
+        ramp(mut n, f, 0.0, f.long, 2.4, f.y0, f.y1)
+        trail(mut n, f, 1.0, f.long - 1.0, 0.0, 4)
+        way.push(go(f, 0.5, 0.0, Act.Walk, 0))
+        way.push(go(f, f.long - 0.5, 0.0, Act.Walk, 0))
+        return
+    }
+    block(mut n, f, -0.5, f.long + 0.5, -LANE, LANE, f.y0, Look.Path)
+    way.push(go(f, 0.5, 0.0, Act.Walk, 0))
+    if dice.roll() < 0.5 {
+        let side = dice.side()
+        for (t, s) in [(0.33f32, side), (0.7f32, -side)] {
+            let p = f.spot(f.long * t, s * 1.5)
+            n.level.posts.push(Post { x: p.x, z: p.z, radius: 1.0, top: tidy(f.y0 + 2.1) })
+            way.push(go(f, f.long * t, -s * 1.3, Act.Walk, 0))
+            trail(mut n, f, f.long * t - 1.5, f.long * t + 1.5, -s * 1.3, 2)
+        }
+    } else {
+        block(mut n, f, f.long * 0.5 - 0.4, f.long * 0.5 + 0.4, -LANE, LANE, f.y0 + 0.9, Look.Wall)
+        trail(mut n, f, 1.0, f.long * 0.5 - 1.2, 0.0, 2)
+        arc(mut n, f, f.long * 0.5, 0.0, f.y0 + 0.7)
+        trail(mut n, f, f.long * 0.5 + 1.2, f.long - 1.0, 0.0, 2)
+    }
+    way.push(go(f, f.long - 0.5, 0.0, Act.Walk, 0))
+}
+
+/// Ledges, each one jump high.
+priv fn climb(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) {
+    let up = f.y1 - f.y0
+    let count = std.f32.floor(std.f32.abs(up) / 1.2 + 0.98)
+    let deep = f.long / count
+    let side = dice.side()
+    way.push(go(f, 0.4, 0.0, Act.Walk, 0))
+    // Going up, the first ledge starts half a step in, so that there is ground to jump from. Going down, it is the last.
+    for i in 0..=count.to_u32() {
+        let t = i.to_f32()
+        let u0 = if i == 0 { -0.5 } else { (t - 0.5) * deep }
+        let u1 = if t >= count { f.long + 0.5 } else { (t + 0.5) * deep }
+        let s = if i == 0 || t >= count { 0.0 } else { side * (if i % 2 == 0 { 1.1f32 } else { -1.1 }) }
+        block(mut n, f, u0, u1, s - 2.5, s + 2.5, f.y0 + up * t / count, Look.Path)
+        if i > 0 && t < count { way.push(go(f, t * deep, s, Act.Walk, 0)); trail(mut n, f, t * deep - 0.6, t * deep + 0.6, s * 1.6, 1) }
+    }
+    way.push(go(f, f.long - 0.4, 0.0, Act.Walk, 0))
+}
+
+/// Rocks to jump between.
+priv fn stones(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) {
+    let count = std.f32.max(1.0, std.f32.round((f.long - 2.6) / (4.7 + n.hard.to_f32() * 0.22)))
+    let pitch = f.long / (count + 1.0)
+    let half = std.f32.min(1.9 - n.hard.to_f32() * 0.09, pitch * 0.36)
+    let side = dice.side()
+    way.push(go(f, -0.6, 0.0, Act.Walk, 0))
+    for i in 0..count.to_u32() {
+        let t = (i.to_f32() + 1.0) / (count + 1.0)
+        let s = side * (if i % 2 == 0 { 1.0f32 } else { -1.0 }) * (if count > 1.0 { dice.between(0.6, 1.5) } else { 0.0 })
+        let y = f.y0 + (f.y1 - f.y0) * t
+        block(mut n, f, f.long * t - half, f.long * t + half, s - half, s + half, y, Look.Path)
+        way.push(go(f, f.long * t, s, Act.Hop, 0))
+        trail(mut n, f, f.long * t, f.long * t, s, 1)
+        arc(mut n, f, f.long * t - pitch * 0.5, s * 0.5, y)
+    }
+    way.push(go(f, f.long + 1.2, 0.0, Act.Hop, 0))
+}
+
+/// A narrow way to a round of ground that a bar sweeps, and a narrow way on.
+priv fn ridge(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) {
+    let y = f.top()
+    let (from, to) = lead(mut n, f, y, 1.5)
+    let mid = (from + to) * 0.5
+    block(mut n, f, from - 0.3, to + 0.3, -1.5, 1.5, y, Look.Deck)
+    block(mut n, f, mid - 3.2, mid + 3.2, -4.0, 4.0, y, Look.Path)
+    block(mut n, f, mid - 4.1, mid + 4.1, -2.9, 2.9, y, Look.Path)
+    let p = f.spot(mid, 0.0)
+    n.level.spinners.push(Spinner { x: p.x, z: p.z, top: tidy(y + 1.0), half: 4.4, rate: tidy(dice.side() * (0.75 + 0.12 * n.hard.to_f32() + 0.2 * dice.roll())), angle: dice.between(0.0, 3.0) })
+    if n.hard < 4 { for s in [-1.4f32, 1.4] { rail(mut n, f, from + 0.4, mid - 4.6, s, y); rail(mut n, f, mid + 4.6, to - 0.4, s, y) } }
+    let side = dice.side()
+    way.push(go(f, std.f32.max(0.5, mid - 5.2), 0.0, Act.Walk, 0))
+    way.push(go(f, mid - 1.6, side * 2.0, Act.Walk, 0))
+    way.push(go(f, mid + 1.6, side * 2.0, Act.Walk, 0))
+    way.push(go(f, std.f32.min(f.long - 0.5, mid + 5.2), 0.0, Act.Walk, 0))
+    trail(mut n, f, mid - 2.4, mid + 2.4, side * 2.6, 3)
+    trail(mut n, f, mid - 2.4, mid + 2.4, side * -2.6, 2)
+}
+
+/// Barrels that roll back and forth along a causeway, or across it.
+priv fn barrels(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) {
+    let y = f.top()
+    let (from, to) = lead(mut n, f, y, 2.4)
+    let long = to - from
+    block(mut n, f, from - 0.5, to + 0.5, -2.7, 2.7, y, Look.Path)
+    let along = dice.roll() < 0.6
+    let count: u32 = if long > 13.0 && n.hard > 1 { 2 } else { 1 }
+    for i in 0..count {
+        let u = from + long * (i.to_f32() + 0.5) / count.to_f32()
+        let p = f.spot(u, 0.0)
+        let turned = along == (f.dz != 0.0)
+        n.level.rollers.push(Roller {
+            x: p.x, z: p.z, y, radius: 0.72, turned
+            half: if along { 2.0 } else { 0.9 }, swing: if along { tidy(long / count.to_f32() * 0.5 - 1.6) } else { 1.7 }
+            rate: tidy(0.75 + 0.09 * n.hard.to_f32() + 0.25 * dice.roll()), phase: dice.between(0.0, 6.0)
+        })
+        arc(mut n, f, u, 0.0, y + 0.4)
+    }
+    trail(mut n, f, from + 0.8, to - 0.8, 0.0, 3)
+    if n.hard < 4 { for s in [-2.6f32, 2.6] { rail(mut n, f, from + 0.4, to - 0.4, s, y) } }
+    way.push(go(f, 0.5, 0.0, Act.Walk, 0))
+    way.push(go(f, f.long - 0.5, 0.0, Act.Walk, 0))
+}
+
+/// Open water with rafts drifting across it.
+priv fn rafts(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) {
+    let count = std.f32.clamp(std.f32.round((f.long - 3.4) / 6.0), 1.0, 3.0)
+    let phase = dice.between(0.0, 6.0)
+    way.push(go(f, -1.2, 0.0, Act.Walk, 0))
+    for i in 0..count.to_u32() {
+        let t = (i.to_f32() + 1.0) / (count + 1.0)
+        let p = f.spot(f.long * t, 0.0)
+        let (along, across) = (std.f32.min(2.0, f.long / (count + 1.0) * 0.4), 2.4f32)
+        let y = tidy(f.y0 + (f.y1 - f.y0) * t)
+        n.level.rafts.push(Raft { x: p.x, z: p.z, y, half_x: tidy(if f.dx != 0.0 { along } else { across }), half_z: tidy(if f.dx != 0.0 { across } else { along }), swing: tidy(2.0 + 0.3 * n.hard.to_f32()), rate: tidy(0.55 + 0.05 * n.hard.to_f32()), phase: tidy(phase + i.to_f32() * 1.7), turned: f.dx != 0.0 })
+        way.push(go(f, f.long * t, 0.0, Act.Raft, n.level.rafts.len().to_u32() - 1))
+        arc(mut n, f, f.long * t, 0.0, y - 0.2)
+    }
+    way.push(go(f, f.long + 1.6, 0.0, Act.Hop, 0))
+}
+
+/// A gate that opens from the near side, and a ledge past it for the way back, or for anyone in a hurry.
+priv fn gate(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) -> Vec<Step> {
+    let y = f.top()
+    let (from, to) = lead(mut n, f, y, 2.4)
+    let mid = (from + to) * 0.5
+    let side = dice.side()
+    block(mut n, f, from - 0.5, to + 0.5, -LANE, LANE, y, Look.Path)
+    let (p, q) = (f.spot(mid - 0.3, -LANE), f.spot(mid + 0.3, LANE))
+    n.level.gates.push(Gate { x0: std.f32.min(p.x, q.x), x1: std.f32.max(p.x, q.x), z0: std.f32.min(p.z, q.z), z1: std.f32.max(p.z, q.z), y: tidy(y), opens: f.spot(mid - 3.8, 0.0), bolts: f.spot(mid + 3.8, side * -1.4) })
+    // Two ledges beside it, with a jump between them in line with the gate.
+    let (near, far) = (side * LANE, side * 5.0)
+    block(mut n, f, mid - 4.6, mid - 1.5, std.f32.min(near, far), std.f32.max(near, far), y - 0.4, Look.Path)
+    block(mut n, f, mid + 1.5, mid + 4.6, std.f32.min(near, far), std.f32.max(near, far), y - 0.4, Look.Path)
+    arc(mut n, f, mid, side * 4.0, y - 0.4)
+    trail(mut n, f, mid + 1.4, mid + 3.0, 0.0, 2)
+    let k = n.level.gates.len().to_u32() - 1
+    way.push(go(f, std.f32.max(0.5, mid - 5.0), 0.0, Act.Walk, 0))
+    way.push(go(f, mid + 1.6, 0.0, Act.Open, k))
+    way.push(go(f, f.long - 0.5, 0.0, Act.Walk, 0))
+    [go(f, std.f32.min(f.long - 0.5, mid + 5.4), 0.0, Act.Walk, 0), go(f, mid + 3.0, side * 4.0, Act.Walk, 0), go(f, mid - 3.0, side * 4.0, Act.Hop, 0), go(f, std.f32.max(0.4, mid - 5.6), 0.0, Act.Walk, 0)]
+}
+
+/// A bar sweeps the floor, and a curved wall beside it is the way round.
+priv fn wave(mut n: Island, f: Frame, mut dice: Dice, mut way: Vec<Step>) {
+    let side = dice.side()
+    let mid = f.long * 0.5
+    block(mut n, f, -0.5, f.long + 0.5, -LANE, LANE, SHORE, Look.Path)
+    let edge = f.spot(0.0, side * LANE)
+    let (p, q) = (f.spot(0.8, 0.0), f.spot(f.long - 0.8, 0.0))
+    let turned = f.dx != 0.0
+    // Which way `s` points on the map.
+    let out = side * (if turned { f.dx } else { -f.dz })
+    n.level.curves.push(Curve { at: if turned { edge.z } else { edge.x }, side: out, radius: 4.6, reach: 4.4, from: if turned { std.f32.min(p.x, q.x) } else { std.f32.min(p.z, q.z) }, to: if turned { std.f32.max(p.x, q.x) } else { std.f32.max(p.z, q.z) }, turned })
+    let c = f.spot(mid, side * -0.8)
+    n.level.spinners.push(Spinner { x: c.x, z: c.z, top: 1.0, half: 3.2, rate: tidy(dice.side() * (1.1 + 0.15 * n.hard.to_f32())), angle: dice.between(0.0, 3.0) })
+    trail(mut n, f, mid - 3.5, mid + 3.5, side * 5.8, 5)
+    way.push(go(f, 0.8, side * 1.5, Act.Walk, 0))
+    way.push(go(f, mid - 3.5, side * 4.4, Act.Walk, 0))
+    way.push(go(f, mid, side * 5.6, Act.Walk, 0))
+    way.push(go(f, mid + 3.5, side * 4.4, Act.Walk, 0))
+    way.push(go(f, f.long - 0.8, side * 1.5, Act.Walk, 0))
+}
+
+/// A bridge with no sides, and goats who like it there.
+priv fn bridge(mut n: Island, f: Frame, k: u64, mut way: Vec<Step>) {
+    let y = f.top()
+    let (from, to) = lead(mut n, f, y, 2.4)
+    let mid = (from + to) * 0.5
+    block(mut n, f, from - 0.4, to + 0.4, -2.9, 2.9, y, Look.Deck)
+    let count: u32 = if n.hard == 1 { 2 } else if n.hard < 4 { 3 } else { 4 }
+    let near = if n.grounds[n.links[k].a.to_u64()].deep <= n.grounds[n.links[k].b.to_u64()].deep { n.links[k].a } else { n.links[k].b }
+    for i in 0..count { let p = f.spot(mid, (i.to_f32() - (count.to_f32() - 1.0) * 0.5) * 1.15); n.lairs.push(Lair { kind: Kin.Goat, ground: near, x: p.x, y, z: p.z, link: k.to_u32(), n: i }) }
+    trail(mut n, f, from + 0.8, to - 0.8, 0.0, 4)
+    way.push(go(f, 0.5, 0.0, Act.Walk, 0))
+    way.push(go(f, f.long - 0.5, 0.0, Act.Walk, 0))
+}
+
+/// The quick way, across sand that is only there at low tide.
+priv fn dip(mut n: Island, f: Frame, mut way: Vec<Step>) {
+    let (down, up) = ((f.y0 - FLATS) / RAMP, (f.y1 - FLATS) / RAMP)
+    // A short gap has no room for two full ramps.
+    let k = std.f32.min(1.0, (f.long - 2.0) / (down + up))
+    ramp(mut n, f, 0.0, down * k, 2.4, f.y0, FLATS)
+    ramp(mut n, f, f.long - up * k, f.long, 2.4, FLATS, f.y1)
+    block(mut n, f, down * k - 0.5, f.long - up * k + 0.5, -3.4, 3.4, FLATS, Look.Path)
+    trail(mut n, f, 1.5, f.long - 1.5, 0.0, 6)
+    way.push(go(f, 0.5, 0.0, Act.Walk, 0))
+    way.push(go(f, f.long - 0.5, 0.0, Act.Walk, 0))
+}
+
+/// Too wide to jump, and just right for a plank.
+priv fn gorge(mut n: Island, f: Frame, mut way: Vec<Step>) {
+    let wide: f32 = 7.9
+    let lip = (f.long - wide) * 0.5
+    block(mut n, f, -0.5, lip, -2.2, 2.2, f.y0, Look.Path)
+    block(mut n, f, f.long - lip, f.long + 0.5, -2.2, 2.2, f.y1, Look.Path)
+    trail(mut n, f, lip + 1.0, f.long - lip - 1.0, 0.0, 1)
+    arc(mut n, f, f.long * 0.5, 0.0, std.f32.max(f.y0, f.y1) - 0.4)
+    way.push(go(f, -2.0, 0.0, Act.Walk, 0))
+    way.push(go(f, f.long + 1.5, 0.0, Act.Lay, 0))
+}
+
+/// Two hooks in a row, over a drop.
+priv fn hooks(mut n: Island, f: Frame, mut way: Vec<Step>) {
+    block(mut n, f, -0.5, 1.8, -2.2, 2.2, f.y0, Look.Path)
+    block(mut n, f, f.long - 1.8, f.long + 0.5, -2.2, 2.2, f.y1, Look.Path)
+    let at = n.level.hooks.len().to_u32()
+    for (u, y) in [(4.4f32, f.y0 + 3.6), (f.long - 4.4, f.y1 + 3.6)] { let p = f.spot(u, 0.0); n.level.hooks.push(Hook { x: p.x, y: tidy(y), z: p.z }); arc(mut n, f, u, 0.0, y - 3.4) }
+    way.push(go(f, 0.2, 0.0, Act.Walk, 0))
+    way.push(go(f, f.long * 0.5, 0.0, Act.Swing, at))
+    way.push(go(f, f.long + 1.5, 0.0, Act.Swing, at + 1))
+}

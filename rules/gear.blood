@@ -252,6 +252,7 @@ pub fn World.reel(w: World, r: Racer, let_go: bool) -> Racer {
 /// Knocks loose the last thing a racer picked up. A plank that is down stays down.
 pub fn World.spill(mut w: World, j: u64, fx: f32, fz: f32) {
     let r = w.racers[j]
+    if w.roam { w.say(SPILT, j, r, 1.0); return }
     let n: u64 = 2
     for k in 0..2 { if r.pack[k].gear != Gear.None && !r.pack[k].down && (n == 2 || r.pack[k].since > r.pack[n].since) { n = k } }
     if n == 2 { return }

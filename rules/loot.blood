@@ -20,6 +20,8 @@ pub struct Stash {
     pub coins: u32 = 0
     /// The number the next piece will get.
     pub next: u32 = 1
+    /// How many trips have brought something home. More of them open harder islands.
+    pub hauls: u32 = 0
     pub loot: Vec<Loot> = []
 }
 
@@ -42,7 +44,7 @@ pub fn Stash.load(bytes: [u8]) -> Stash fails { BadStash } {
     if bytes.len() > MOST_STASH { fail BadStash { why: "the stash is too big" } }
     let s = try { std.json.decode_bytes<Stash>(bytes)? } catch { std.json.Bad => fail BadStash { why: "the stash is not valid JSON of the right shape" } }
     if s.version != 1 { fail BadStash { why: "the stash is from another version" } }
-    if s.loot.len() > MOST_LOOT || s.coins > MOST_COINS { fail BadStash { why: "the stash holds too much" } }
+    if s.loot.len() > MOST_LOOT || s.coins > MOST_COINS || s.hauls > MOST_COINS { fail BadStash { why: "the stash holds too much" } }
     for i in 0..s.loot.len() {
         let a = s.loot[i]
         if !a.quirk.suits(a.gear) { fail BadStash { why: "a piece has a quirk that does not suit it" } }

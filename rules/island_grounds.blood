@@ -1,0 +1,207 @@
+/// Grounds: the shape of each, and what stands in its corners.
+namespace rules
+
+/// How loot is laid out in a corner.
+@derive(Copy, Eq)
+priv enum Nook { Open, Thicket, Mound, Tower, Ruin, Pillar }
+
+const CORNERS: [(f32, f32); 4] = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)]
+const MOST_SHELLS: u64 = 110
+
+priv fn slab(mut n: Island, x: f32, z: f32, half_x: f32, half_z: f32, y: f32, look: Look) {
+    n.level.blocks.push(Block { x0: tidy(x - half_x), x1: tidy(x + half_x), z0: tidy(z - half_z), z1: tidy(z + half_z), y: tidy(y), look })
+}
+priv fn post(mut n: Island, x: f32, z: f32, radius: f32, top: f32, look: Round) { n.level.posts.push(Post { x: tidy(x), z: tidy(z), radius: tidy(radius), top: tidy(top), look }) }
+
+/// The middle of a corner of a ground.
+priv fn corner(g: Ground, c: u64) -> (f32, f32) { let d = std.f32.max(5.3, g.half - 3.6); (g.x + CORNERS[c].0 * d, g.z + CORNERS[c].1 * d) }
+
+/// Takes a free corner, or says there is none.
+priv fn claim(mut n: Island, i: u64, mut dice: Dice) -> Option<u64> {
+    let free: Vec<u64> = []
+    for c in 0..4 { if n.grounds[i].used >> c.to_u32() & 1 == 0 { free.push(c) } }
+    if free.len() == 0 { return .None }
+    let c = free[dice.pick(free.len())]
+    n.grounds[i].used = n.grounds[i].used | 1u32 << c.to_u32()
+    .Some(c)
+}
+
+pub fn Island.build_grounds(mut n: Island, mut dice: Dice) {
+    for i in 0..n.grounds.len() { body(mut n, i, mut dice) }
+    slab(mut n, 0.0, (n.grounds[0].half + JETTY) * 0.5 - 0.25, 2.5, (JETTY - n.grounds[0].half) * 0.5 + 0.25, SHORE, Look.Deck)
+    lay_loot(mut n, mut dice)
+    settle_pests(mut n, mut dice)
+    for i in 0..n.grounds.len() { dress(mut n, i, mut dice) }
+    lay_shells(mut n)
+}
+
+/// A rounded top, with a beach round it if it is low enough to have one.
+priv fn body(mut n: Island, i: u64, mut dice: Dice) {
+    let g = n.grounds[i]
+    let h = g.half
+    slab(mut n, g.x, g.z, h, h - 3.4, g.y, Look.Path)
+    slab(mut n, g.x, g.z, h - 3.4, h, g.y, Look.Path)
+    slab(mut n, g.x, g.z, h - 1.5, h - 1.5, g.y, Look.Path)
+    // A plank would rest on a beach under a gorge instead of reaching the far side.
+    let (west, east, north, south) = (1.0f32, 1.0f32, 1.0f32, 1.0f32)
+    for l in n.links {
+        if l.span != Span.Gorge || (l.a.to_u64() != i && l.b.to_u64() != i) { continue }
+        let o = n.grounds[(if l.a.to_u64() == i { l.b } else { l.a }).to_u64()]
+        if o.x < g.x - 9.0 { west = 0.0 } else if o.x > g.x + 9.0 { east = 0.0 } else if o.z < g.z { north = 0.0 } else { south = 0.0 }
+    }
+    for step in 1..3 {
+        let y = g.y - 1.2 * step.to_f32()
+        if y < FLATS - 0.01 || g.y > SHELF + 2.5 { break }
+        let out = step.to_f32() * 2.1
+        let (x0, x1, z0, z1) = (g.x - h - out * west, g.x + h + out * east, g.z - h - out * north, g.z + h + out * south)
+        slab(mut n, (x0 + x1) * 0.5, g.z, (x1 - x0) * 0.5, h - 2.6 + out * 0.4, y, Look.Path)
+        slab(mut n, g.x, (z0 + z1) * 0.5, h - 2.6 + out * 0.4, (z1 - z0) * 0.5, y, Look.Path)
+    }
+    // Lopsided corners, so that no two grounds have the same outline.
+    for c in 0..4 {
+        if dice.roll() < 0.45 { slab(mut n, g.x + CORNERS[c].0 * (h - 2.0), g.z + CORNERS[c].1 * (h - 2.0), dice.between(1.6, 2.6), dice.between(1.6, 2.6), g.y, Look.Path) }
+    }
+}
+
+/// Picks where loot goes and how strange each piece is. Further and higher is stranger.
+priv fn lay_loot(mut n: Island, mut dice: Dice) {
+    let count = 7 + n.hard / 2
+    let taken: Vec<u32> = [0u32 for _ in n.grounds]
+    for k in 0..count {
+        let at: u64 = 0
+        if k > 0 {
+            let best: f32 = -99.0
+            for i in 1..n.grounds.len() {
+                let g = n.grounds[i]
+                let ends: u32 = 0
+                let shut = true
+                for l in n.links { if l.a.to_u64() == i || l.b.to_u64() == i { ends += 1; if l.needs == Gear.None { shut = false } } }
+                let want = dice.roll() * 1.2 + g.deep.to_f32() * 0.12 + (if ends == 1 { 0.8 } else { 0.0 }) + (if shut { 2.0 } else { 0.0 }) - taken[i].to_f32() * (if g.deep > 2 { 1.1 } else { 5.0 }) - (if g.used == 15 { 99.0 } else { 0.0 })
+                // One easy piece is close by on every island, whatever the dice say.
+                let near = if k == 1 && g.deep == 1 { 3.0 } else { 0.0 }
+                if want + near > best { best = want + near; at = i }
+            }
+        }
+        let .Some(c) = claim(mut n, at, mut dice) else { continue }
+        taken[at] += 1
+        let g = n.grounds[at]
+        let odd = std.f32.clamp(g.deep.to_f32() * 0.45 + n.hard.to_f32() * 0.25 + dice.roll() * 1.4 - 1.1, 0.0, 3.0)
+        let rare = if g.deep == 0 { 0u32 } else { odd.to_u32() }
+        let gear = if dice.roll() < 0.5 { Gear.Plank } else { Gear.Grapple }
+        let quirk = match rare { 0 => Quirk.Plain, 1 => if gear == Gear.Plank { Quirk.Long } else { Quirk.Stretchy }, 2 => if gear == Gear.Plank && dice.roll() < 0.6 { Quirk.Slick } else { Quirk.Loyal }, _ => if gear == Gear.Grapple && dice.roll() < 0.6 { Quirk.Sticky } else { Quirk.Cursed } }
+        let nook = if g.deep == 0 { Nook.Open } else if g.y < SHORE { [Nook.Open, Nook.Thicket][dice.pick(2)] } else if rare < 2 { [Nook.Open, Nook.Thicket, Nook.Mound][dice.pick(3)] } else { [Nook.Mound, Nook.Tower, Nook.Ruin, Nook.Pillar][dice.pick(4)] }
+        nestle(mut n, at, c, nook, gear, quirk, (dice.roll() * 16777216.0).to_u32())
+    }
+}
+
+/// Builds a corner round a piece of loot.
+priv fn nestle(mut n: Island, i: u64, c: u64, nook: Nook, gear: Gear, quirk: Quirk, seed: u32) {
+    let g = n.grounds[i]
+    let (x, z) = corner(g, c)
+    let (sx, sz) = CORNERS[c]
+    let find = Find { ground: i.to_u32(), x: tidy(x), y: g.y, z: tidy(z), act: Act.Walk, hook: 0, gear, quirk, seed }
+    match nook {
+        Nook.Open => {}
+        Nook.Thicket => { for (dx, dz) in [(1.4f32, 1.4f32), (1.6f32, -1.6f32), (-1.6f32, 1.6f32)] { post(mut n, x + sx * dx, z + sz * dz, 0.7, g.y + 1.9, Round.Keep) } }
+        Nook.Mound => { slab(mut n, x, z, 2.1, 2.1, g.y + 1.2, Look.Path); find.y = g.y + 1.2 }
+        Nook.Tower => {
+            slab(mut n, x, z, 2.3, 2.3, g.y + 1.2, Look.Path)
+            slab(mut n, x + sx * 0.9, z + sz * 0.9, 1.4, 1.4, g.y + 2.4, Look.Path)
+            find.x = tidy(x + sx * 0.9)
+            find.z = tidy(z + sz * 0.9)
+            find.y = g.y + 2.4
+        }
+        Nook.Ruin => {
+            slab(mut n, x + sx * 1.9, z, 0.35, 2.2, g.y + 1.7, Look.Wall)
+            slab(mut n, x - sx * 0.3, z + sz * 1.9, 1.9, 0.35, g.y + 1.3, Look.Wall)
+        }
+        Nook.Pillar => {
+            slab(mut n, x, z, 1.8, 1.8, g.y + 2.8, Look.Path)
+            find.y = g.y + 2.8
+            find.act = Act.Perch
+            find.hook = n.level.hooks.len().to_u32()
+            n.level.hooks.push(Hook { x: tidy(x), y: tidy(g.y + 5.9), z: tidy(z) })
+        }
+    }
+    find.y = tidy(find.y)
+    n.finds.push(find)
+}
+
+/// Gives each pest somewhere to live. Monkeys have a nest on a mound, and pots stand beside loot worth having.
+priv fn settle_pests(mut n: Island, mut dice: Dice) {
+    let monkeys = 1 + n.hard / 3 + n.hard / 5
+    let pots = 1 + n.hard / 2
+    let lived: Vec<bool> = [false for _ in n.grounds]
+    for l in n.lairs { lived[n.links[l.link.to_u64()].b.to_u64()] = true }
+    for _ in 0..monkeys {
+        let best: f32 = 0.0
+        let at: u64 = 0
+        for i in 1..n.grounds.len() {
+            let g = n.grounds[i]
+            if g.y < SHORE || lived[i] || g.used == 15 { continue }
+            let busy = false
+            for f in n.finds { if f.ground.to_u64() == i { busy = true } }
+            // Nobody should meet one the moment they land.
+            let want = dice.roll() + (if busy { 0.6 } else { 0.1 }) + (if g.deep == 1 { 0.0 } else if g.deep < 4 { 0.7 } else { 0.4 })
+            if want > best { best = want; at = i }
+        }
+        if at == 0 { break }
+        let .Some(c) = claim(mut n, at, mut dice) else { break }
+        lived[at] = true
+        let g = n.grounds[at]
+        let (x, z) = corner(g, c)
+        slab(mut n, x, z, 2.0, 2.0, g.y + 1.2, Look.Path)
+        n.lairs.push(Lair { kind: Kin.Monkey, ground: at.to_u32(), x: tidy(x), y: tidy(g.y + 1.2), z: tidy(z) })
+    }
+    for _ in 0..pots {
+        let best: f32 = 0.0
+        let at: Option<u64> = .None
+        for k in 0..n.finds.len() {
+            let f = n.finds[k]
+            let i = f.ground.to_u64()
+            if f.y < SHORE || n.grounds[i].deep == 0 || lived[i] { continue }
+            let want = dice.roll() + f.quirk.rare().to_f32() * 0.5 + 0.01
+            if want > best { best = want; at = .Some(k) }
+        }
+        let .Some(k) = at else { break }
+        let f = n.finds[k]
+        let g = n.grounds[f.ground.to_u64()]
+        lived[f.ground.to_u64()] = true
+        let (sx, sz) = (std.f32.signum(f.x - g.x), std.f32.signum(f.z - g.z))
+        let across = dice.roll() < 0.5
+        n.lairs.push(Lair { kind: Kin.Pot, ground: f.ground, x: tidy(g.x + sx * (if across { 5.0 } else { 2.3 })), y: g.y, z: tidy(g.z + sz * (if across { 2.3 } else { 5.0 })) })
+    }
+}
+
+/// Trees and rocks in the corners that nothing else wants.
+priv fn dress(mut n: Island, i: u64, mut dice: Dice) {
+    let g = n.grounds[i]
+    for c in 0..4 {
+        if g.used >> c.to_u32() & 1 != 0 { continue }
+        let (x, z) = corner(g, c)
+        let (sx, sz) = CORNERS[c]
+        let what = dice.roll()
+        if g.y < SHORE { if what < 0.6 { post(mut n, x, z, dice.between(0.9, 1.5), g.y + 1.6 + dice.roll(), Round.Keep) }; continue }
+        if what < 0.75 { post(mut n, x + sx * 0.9, z - sz * 0.9, 0.42, g.y + dice.between(4.6, 7.2), Round.Treat) }
+        if what > 0.25 && what < 0.6 { post(mut n, x - sx * 1.2, z + sz * 1.2, 0.42, g.y + dice.between(4.2, 6.2), Round.Treat) }
+        if what > 0.5 { post(mut n, x + sx * 0.6, z + sz * 1.0, dice.between(0.9, 1.5), g.y + dice.between(1.8, 2.8), Round.Keep) }
+    }
+}
+
+/// Rings of shells on sand and on summits, then everything settles on the ground.
+priv fn lay_shells(mut n: Island) {
+    for g in n.grounds {
+        if g.y > FLATS && g.deep < 4 { continue }
+        for i in 0..6 { let (s, c) = std.f32.sin_cos(i.to_f32() * std.f32.TAU / 6.0); n.shells.push(Dot { x: tidy(g.x + s * 2.6), y: NOTHING, z: tidy(g.z + c * 2.6) }) }
+    }
+    let kept: Vec<Dot> = []
+    for d in n.shells {
+        let y = d.y
+        if y == NOTHING { y = n.level.ground(d.x, d.z).y }
+        if y < FLATS - 0.1 || n.level.tops(d.x, d.z) > y || kept.len() >= MOST_SHELLS { continue }
+        let hidden = false
+        for p in n.level.posts { if std.f32.hypot(p.x - d.x, p.z - d.z) < p.radius + 0.3 { hidden = true } }
+        if !hidden { kept.push(Dot { x: d.x, y: tidy(y), z: d.z }) }
+    }
+    n.shells = move kept
+}

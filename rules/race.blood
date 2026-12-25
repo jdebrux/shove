@@ -90,6 +90,8 @@ pub struct World {
     pub spent: Vec<f32>
     /// Distance from the start to each route point, and to each gate.
     pub miles: Vec<f32>, pub gate_miles: Vec<f32>
+    /// Nobody is racing: there is no finish, and what a shove knocks loose is up to a `Trip`.
+    pub roam: bool = false
     rng: u32
 }
 
@@ -423,7 +425,7 @@ priv fn World.placed(mut w: World, i: u64, r: Racer) -> Racer {
         if out.along < w.miles[k] { break }
         if w.level.route[k].save { out.save = k.to_u32(); w.say(SAVED, i, r, 1.0) }
     }
-    if out.finish == 0 && w.clock > 0 && out.along >= w.miles[w.level.finish.to_u64()] { out.finish = w.clock; w.say(FINISHED, i, r, 1.0) }
+    if out.finish == 0 && !w.roam && w.clock > 0 && out.along >= w.miles[w.level.finish.to_u64()] { out.finish = w.clock; w.say(FINISHED, i, r, 1.0) }
     out
 }
 
