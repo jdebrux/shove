@@ -49,7 +49,7 @@ function show() {
   if (isIn) {
     const leads = room.lead === room.seat
     code.textContent = `${room.code.slice(0, 4)} ${room.code.slice(4)}`; code.setAttribute('aria-label', `Room code: ${room.code.split('').join(' ')}`)
-    people.replaceChildren(...room.people.flatMap((p, i) => p.here || p.away ? [make('li', { className: p.away ? 'away' : '' }, make('b', { textContent: NAMES[i] }), [i === room.seat && ' (you)', i === room.lead && ' chooses the course', p.away && ' dropped out'].filter(Boolean).join(','))] : []))
+    people.replaceChildren(...room.people.flatMap((p, i) => p.here || p.away ? [make('li', { className: p.away ? 'away' : '' }, make('b', { textContent: NAMES[i] }), `${i === room.seat ? ' (you)' : ''}${i === room.lead ? ', chooses the course' : ''}${p.away ? ', dropped out' : ''}`)] : []))
     for (const b of tracks.children) { b.disabled = !leads; b.setAttribute('aria-pressed', b.value === room.course) }
     for (const b of bring.children) b.setAttribute('aria-pressed', +b.value === room.people[room.seat]?.gear)
   }

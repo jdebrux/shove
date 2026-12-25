@@ -13,12 +13,12 @@ export const PHONE = { viewport: { width: 390, height: 780 }, hasTouch: true, is
 
 /** The windows each check has opened, so that they can be closed after it. */
 export const opened = new AsyncLocalStorage()
-export async function open(options = { viewport: { width: 1280, height: 720 } }, at = '') {
+export async function open(options = { viewport: { width: 1280, height: 720 } }, at = '', from = url) {
   const context = await browser.newContext(options), page = await context.newPage(), wrong = []; opened.getStore().push(context)
   // A test can set `seed` to choose which race is played.
   await page.addInitScript(() => { const real = crypto.getRandomValues.bind(crypto); crypto.getRandomValues = a => { real(a); if (globalThis.seed) a[0] = globalThis.seed; return a } })
   page.on('pageerror', e => wrong.push(e.message)); page.on('console', m => ['error', 'warning'].includes(m.type()) && wrong.push(m.text().slice(0, 300)))
-  await page.goto(url + at); await ready(page).catch(e => { throw new Error(`the page never started: ${wrong.join(' | ') || e.message}`) })
+  await page.goto(from + at); await ready(page).catch(e => { throw new Error(`the page never started: ${wrong.join(' | ') || e.message}`) })
   return { page, wrong, snap: n => page.screenshot({ path: `${shots}/${n}.jpg`, type: 'jpeg', quality: 88 }), me: () => page.evaluate(() => ({ ...shove.race.racers[0], clock: shove.race.clock, countdown: shove.race.countdown, tick: shove.race.tick })) }
 }
 export const ready = page => page.waitForFunction(() => !document.getElementById('play').disabled, null, { timeout: 10000 })
