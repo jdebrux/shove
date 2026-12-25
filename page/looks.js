@@ -72,7 +72,7 @@ const KIND = {
   // A painted frame round a pale face, with one of four shapes on it.
   block: 'vec2 f = vuv - .5, a = abs(f); float e = max(a.x, a.y), r = ks < 1.5 ? length(f)*1.12 : ks < 2.5 ? (a.x + a.y)*.82 : ks < 3.5 ? max(min(a.x, a.y)*2.7, e) : max(a.x*1.5 + f.y*.75, -f.y*1.2 + .04); c = mix(c, kb, 1. - st(.39, e)); c = mix(c, ka, 1. - st(.26, r));',
   // A pit full of balls, seen from above.
-  balls: 'vec2 b = q/1.9; b.x += .5*mod(floor(b.y), 2.); vec2 i = floor(b), f = fract(b) - .5; float k = 1. - smoothstep(.12, .42, max(fwidth(b.x), fwidth(b.y))), h = h1(i.x + i.y*57.), r = length(f); vec3 m = h < .34 ? ka : h < .56 ? kb : h < .78 ? uP2 : mix(ka, uP2, .5), g = mix(m*.72, m, 1. - st(.4, length(f + vec2(.1, .1)))); g = mix(ka*.55, g, 1. - st(.49, r)); g = mix(g, vec3(1.), (1. - st(.07, length(f + vec2(.17, .19))))*.85); c = mix(ka*.5 + kb*.16 + uP2*.27, g, k);',
+  balls: 'vec2 b = q/1.9; b.x += .5*mod(floor(b.y), 2.); vec2 i = floor(b), f = fract(b) - .5; float k = 1. - smoothstep(.12, .42, max(fwidth(b.x), fwidth(b.y))), h = h1(i.x + i.y*57.), r = length(f); vec3 m = h < .34 ? ka : h < .56 ? kb : h < .78 ? uP2 : mix(ka, uP2, .5), g = mix(m*.72, m, 1. - st(.4, length(f + vec2(.1, .1)))); g = mix(ka*.55, g, 1. - st(.49, r)); g = mix(g, vec3(1.), (1. - st(.07, length(f + vec2(.17, .19))))*.85); c = mix(ka*.62 + kb*.1 + uP2*.26, g, k);',
   solar: 'vec2 b = q/vec2(1.6, 2.4); c = mix(c, c*.82, sq(b.x*.5 + b.y*.5)); c = mix(c, kb, max(ln(b.x, .022), ln(b.y, .015)));',
   // Arrows on a belt. `vuv` is in metres, and `ks` is how fast they go.
   belt: 'c = mix(c, kb, bar((vuv.y - ks*uT + abs(vuv.x)*.7)/2.8, .16));',

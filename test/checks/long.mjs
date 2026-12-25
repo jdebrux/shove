@@ -22,14 +22,21 @@ async function tour(course, spots, options) {
 }
 const STATION = [['docks', 34], ['sleds', 190], ['airlock', 262], ['wall', 300], ['swing', 360], ['loop', 455], ['sails', 525], ['slope', 668], ['belts', 795], ['pistons', 822], ['spoke', 912], ['stairs', 1040]]
 
+const TOYS = [['tins', 32], ['hole', 100], ['corner', 170], ['gate', 250], ['bricks', 292], ['belt', 365], ['crossing', 490], ['trains', 512], ['track', 575], ['stamps', 715], ['arm', 770], ['back', 850], ['steps', 980], ['lid', 1060]]
+
+/** Runs off the start of a course. Each place has its own word for that. */
+async function off(course, word) {
+  const { page, wrong, snap } = await open(undefined, '#' + course); await page.click('#play'); await go(page)
+  await page.evaluate(() => { const { race } = shove, me = race.racers[0]; for (let i = 0; i < 900 && me.out <= 0; i++) { race.wish(0, -1, 0, {}); race.step() } })
+  await page.waitForFunction(w => document.getElementById('big').textContent === w, word, { timeout: 3000 }); await snap('off-' + course); assert.deepEqual(wrong, [])
+}
+
 export default {
   station: () => tour('station', STATION),
   'phone-station': () => tour('station', STATION.filter((_, i) => i % 3 === 0), PHONE),
-  /** Falling in space is not a splash, and there is no sea to land in. */
-  async adrift() {
-    const { page, wrong, snap } = await open(undefined, '#station'); await page.click('#play'); await go(page)
-    const big = () => page.textContent('#big')
-    await page.evaluate(() => { const { race } = shove, me = race.racers[0]; for (let i = 0; i < 900 && me.out <= 0; i++) { race.wish(0, 0, -1, {}); race.step() } })
-    await page.waitForFunction(() => document.getElementById('big').textContent === 'Adrift!', null, { timeout: 3000 }); await snap('adrift'); assert.equal(await big(), 'Adrift!'); assert.deepEqual(wrong, [])
-  },
+  toys: () => tour('toys', TOYS),
+  'phone-toys': () => tour('toys', TOYS.filter((_, i) => i % 3 === 1), PHONE),
+  /** Falling in space is not a splash, and neither is falling in a ball pit. */
+  'off-station': () => off('station', 'Adrift!'),
+  'off-toys': () => off('toys', 'Plop!'),
 }

@@ -54,7 +54,7 @@ function carriage(k, g, i) {
 }
 
 export default {
-  id: 'toys', name: 'Toy factory', scheme: 'playroom', deck: 'mat', trim: 'wood', path: M('path', 'studs'), side: 'plain', curve: 'slash', sea: M('blue', 'balls', { b: 'yellow' }), fall: { word: 'Plop!', sound: 'plop' },
+  id: 'toys', name: 'Toy factory', scheme: 'playroom', deck: 'mat', trim: 'wood', path: M('path', 'studs'), side: 'tiles', curve: 'slash', sea: M('blue', 'balls', { b: 'yellow' }), fall: { word: 'Plop!', sound: 'plop' },
 
   /** Every deck stands on stacks of blocks. */
   under(k, b, floor) {
@@ -82,10 +82,11 @@ export default {
     for (let i = 0; i < count; i++) { put(root, cyl(r, r, tall, 30), M(PAINT[i % 5]), p.x, y + (i + 0.5) * tall, p.z); for (const s of [0.06, 0.94]) put(root, cyl(r + 0.04, r + 0.04, tall * 0.12, 30), M('cream'), p.x, y + (i + s) * tall, p.z) } put(root, ball(r * 0.6, 24), glossy('yellow'), p.x, p.top - r * 0.55, p.z)
   },
 
-  /** A robot in its box, with a clear front. */
+  /** A robot in its box. The front is open, but only a little way in, because the whole box is solid. */
   hut(k, g, i, wide, deep, tall) {
-    const { put, cube, solid, group } = k, w = wide - 0.16, c = PAINT[i % 5], r = group(g, 0, 0.5, deep / 2 - 0.5); put(g, cube(w, tall, deep), M(c), 0, tall / 2, 0); put(g, cube(w * 0.78, tall * 0.7, 0.1), bright('win'), 0, tall * 0.5, deep / 2); put(g, cube(w, 0.36, deep + 0.12), M('cream'), 0, tall * 0.93, 0)
-    put(g, solid([[-w * 0.3, 0], [w * 0.3, 0], [w * 0.22, 0.6], [-w * 0.22, 0.6]], 0.12), M(c), 0, tall, -0.06); r.scale.setScalar(Math.min(tall * 0.1, w * 0.17)); robot(k, r, PAINT[(i + 1) % 5], PAINT[(i + 3) % 5])
+    const { put, cube, solid, group } = k, w = wide - 0.16, c = M(PAINT[i % 5]), low = tall * 0.14, high = tall * 0.2, back = deep - 0.4, front = deep / 2 - 0.2, size = Math.min((tall - low - high) / 6.6, w * 0.2), r = group(g, 0, low, front - 0.02)
+    put(g, cube(w, tall, back), M('cream', 'stripe', { b: 'win', s: 0.35 }), 0, tall / 2, -0.2); put(g, cube(w, low, 0.4), c, 0, low / 2, front); put(g, cube(w, high, 0.4), c, 0, tall - high / 2, front); for (const s of [-1, 1]) put(g, cube(w * 0.13, tall, 0.4), c, s * w * 0.435, tall / 2, front)
+    put(g, cube(w * 0.5, high * 0.4, 0.06), M('cream'), 0, tall - high / 2, deep / 2); put(g, solid([[-w * 0.3, 0], [w * 0.3, 0], [w * 0.22, 0.6], [-w * 0.22, 0.6]], 0.12), c, 0, tall, -0.06); r.scale.set(size, size, 0.19); robot(k, r, PAINT[(i + 1) % 5], PAINT[(i + 3) % 5])
   },
 
   /** A lollipop. */
@@ -113,10 +114,10 @@ export default {
       const r = group(g, 0, 9, -4); r.scale.setScalar(8.6); robot(k, r, 'red', 'yellow', 4, 2.25); for (const s of [-1, 1]) { const lid = group(g, s * 17.4, 17, -4, 0, 0, s * -0.5); put(lid, cube(12, 1, 26), M('yellow'), s * 6, 0, 0) }
     }
     { // The line, on the right of the course: robots go by, each with a little more done.
-      const line = site.flank(15), long = 1.9 * site.half, a = line(-long / 2), b = line(long / 2), g = group(root, (a.x + b.x) / 2, up, (a.z + b.z) / 2, 0, site.along - PI / 2), count = Math.round(long / 13)
+      const line = site.flank(15), long = 1.9 * site.half, a = line(-long / 2), b = line(long / 2), g = group(root, (a.x + b.x) / 2, up, (a.z + b.z) / 2, 0, site.along), count = Math.round(long / 13)
       put(g, box(9, 1.6, long, 0.5), M('navy'), 0, 6.2, 0); put(g, cube(7.4, 0.2, long), M('post', 'stripe', { b: 'navy', s: 3 }), 0, 7.05, 0); for (const s of [-1, 1]) put(g, cube(0.6, 1, long), M('yellow'), s * 4.4, 7, 0)
       for (let i = 0; i < count; i++) {
-        const z = ((i + 0.5) / count - 0.5) * long, stage = 1 + Math.floor(i / count * 4), r = group(g, 0, 7.1, z, 0, PI / 2); r.scale.setScalar(1.5); robot(k, r, PAINT[i % 5], PAINT[(i + 2) % 5], stage); for (const s of [-1, 1]) put(g, cyl(0.8, 0.8, 7, 14), M('cream'), s * 3, 2.8, z)
+        const z = ((i + 0.5) / count - 0.5) * long, stage = 1 + Math.floor(i / count * 4), r = group(g, 0, 7.1, z, 0, -PI / 2); r.scale.setScalar(1.5); robot(k, r, PAINT[i % 5], PAINT[(i + 2) % 5], stage); for (const s of [-1, 1]) put(g, cyl(0.8, 0.8, 7, 14), M('cream'), s * 3, 2.8, z)
         if (i % 3 === 1) { for (const s of [-1, 1]) rod(g, [s * 6.6, 0, z + 6.5], [s * 6.6, 25, z + 6.5], 0.7, M('teal')); put(g, box(15.4, 2, 2.4, 0.4), M('teal'), 0, 25, z + 6.5); rod(g, [0, 24, z + 6.5], [0, 20.4, z + 6.5], 0.4, M('navy')); put(g, ball(1.3, 24), glossy('red'), 0, 20, z + 6.5); for (const s of [-1, 1]) put(g, ring(1.5, 0.3, 20, PI * 0.8), M('navy'), s * 1.2, 18.4, z + 6.5, 0, 0, s > 0 ? -PI / 2.6 : PI / 1.6) }
       }
     }
@@ -127,7 +128,7 @@ export default {
     }
     // Toys that float in the balls near the course.
     const near = (x, z, need, turnBy, size) => { const p = site.spot(x, z, need), g = group(root, p.x, up, p.z, 0, turnBy); g.scale.setScalar(size); return g }
-    duck(k, near(-26, 44, 11, 0.5, 1.2)); duck(k, near(30, -92, 13, -2.2, 1.6)); rings(k, near(28, 60, 12, 0, 1), 13, 5); put(near(-34, -96, 13, 0.4, 1), ball(8, 44), M('red', 'gore', { b: 'cream', s: 4 }), 0, 4, 0, 0.3, 0, 0.4)
+    duck(k, near(-26, 44, 11, 0.5, 1.2)); duck(k, near(30, -92, 13, -2.2, 1.6)); put(near(-34, -96, 13, 0.4, 1), ball(8, 44), M('red', 'gore', { b: 'cream', s: 4 }), 0, 4, 0, 0.3, 0, 0.4)
     { const g = near(-8, 74, 11, 0.6, 1); for (const [x, y, z, r, i] of [[-3.6, 2, 0, 0.1, 0], [3.4, 2, 1, -0.2, 1], [-0.4, 8.6, 0.4, 0.4, 7]]) put(g, cube(6.6, 6.6, 6.6), brick(i), x, y, z, 0, r) }
     { const g = near(12, -96, 9, 0, 1); put(g, turn([[0, -3], [0.9, -1.4], [6, 3], [5.4, 5.4], [1.4, 6.6], [0.9, 9], [0, 9.6]], 44), M('teal', 'bands', { b: 'yellow', s: 4 }), 0, 1, 0, 0.16, 0, 0.12) }
     // Real balls lie on top of the drawn ones close to the course.

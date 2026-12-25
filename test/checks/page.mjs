@@ -71,7 +71,7 @@ export default {
   },
   async calm() { const { page } = await open({ reducedMotion: 'reduce' }); assert.equal(await page.evaluate(() => shove.chase.set.swing), false) },
   async cost() {
-    for (const at of ['#pier', '#switchback', '#station']) {
+    for (const at of ['#pier', '#switchback', '#station', '#toys']) {
       const { page } = await open(SHARP, at); await page.click('#play'); await page.evaluate(() => shove.race.auto(0, true)); await go(page)
       const [mid, slow] = await page.evaluate(() => new Promise(d => { const t = []; let l = performance.now(); const f = n => { t.push(n - l); l = n; t.length < 300 ? requestAnimationFrame(f) : d((t.splice(0, 5), t.sort((a, b) => a - b), [t[t.length >> 1], t[t.length * 0.95 | 0]])) }; requestAnimationFrame(f) }))
       const rules = await page.evaluate(() => { const t = performance.now(); for (let i = 0; i < 2000; i++) shove.race.step(); return (performance.now() - t) / 2 })
