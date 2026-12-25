@@ -111,7 +111,10 @@ export default {
         const { page, snap } = await open({ ...PHONE, viewport: { width, height } }, '', server.url), size = `${width}x${height}`
         await page.tap('[data-mode=online]'); assert.deepEqual(await flaws(page), [], `the way in at ${size}`); await page.tap('#online-make'); await panel(page); assert.deepEqual(await flaws(page), [], `the room at ${size}`); assert.ok(await page.evaluate(() => [...document.querySelectorAll('#online-room img')].every(i => i.naturalWidth)), 'the race server knows what a picture is'); await page.$eval('#menu', e => { e.scrollTop = 0 }); await snap(`online-${size}`)
         await page.tap('#online-change'); await at(page, 'courses'); assert.deepEqual(await flaws(page), [], `picking a course at ${size}`); await page.tap('.back >> visible=true'); await at(page, 'friends')
-        if (width === 390) { await page.tap('#online-go'); await racing(page); await go(page); await wait(400); await snap('online-phone'); assert.deepEqual(await flaws(page), [], 'a race on a phone') }
+        if (width === 390) { await page.tap('#online-go'); await racing(page); await go(page); await wait(400); await snap('online-phone'); assert.deepEqual(await flaws(page), [], 'a race on a phone')
+          // The badge for a weak connection MUST fit too.
+          await page.evaluate(() => Object.defineProperty(shove.race, 'signal', { get: () => 'weak', set() {} })); await page.waitForSelector('#online-signal:not([hidden])'); await snap('online-weak')
+          assert.deepEqual(await page.evaluate(() => { const s = document.getElementById('online-signal').getBoundingClientRect(); return [...document.querySelectorAll('#pause, #news, #progress, #gear .slot, #touch button')].filter(e => { const r = e.getBoundingClientRect(); return e.checkVisibility({ visibilityProperty: true }) && r.right > s.left && s.right > r.left && r.bottom > s.top && s.bottom > r.top }).map(e => e.id || e.className) }), [], 'the weak connection badge covers nothing') }
       }))
     } finally { await server.stop() }
   },
