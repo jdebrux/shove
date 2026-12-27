@@ -115,7 +115,9 @@ function hear(event) {
   if (cue === CUE.LANDED) { poses[who].squash = force; if (force > 0.4) { puff(x, y + 0.1, z, 4, 1.8, 0.8); if (mine) sound.play('land') } }
   if (cue === CUE.SPLASHED) { puff(x, game.course.level.sea - 0.2, z, 9, 6, 1.6); if (near) sound.play(game.view.fall.sound) }
   if (cue === CUE.KNOCKED) { puff(x, y + 1, z, 5, 3, 0.8); if (near) sound.play('hit') }
-  if (cue === CUE.SWUNG && mine) sound.play('swing')
+  if (cue === CUE.BUMPED) { puff(x, y + 1, z, 2, 1.2, 0.5); if (near) sound.play('bump') }
+  // A shove close by is heard as it starts, which is the warning to slide under it.
+  if (cue === CUE.SWUNG && (mine || game.playing && Math.hypot(x - me.x, z - me.z) < 4)) sound.play('swing')
   if (cue === CUE.SLID) { puff(x, y + 0.1, z, 3, 1.6, 0.6); if (mine) sound.play('swing') }
   if (cue === CUE.SAVED && mine) sound.play('save')
   if (cue === CUE.FINISHED && mine && game.playing) game.mode.finish?.(me)

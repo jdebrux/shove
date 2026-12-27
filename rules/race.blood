@@ -24,6 +24,7 @@ pub const SWUNG: u32 = 5
 pub const SAVED: u32 = 6
 pub const FINISHED: u32 = 7
 pub const SLID: u32 = 20
+pub const BUMPED: u32 = 21
 
 /// What a racer wants to do. People, rivals and the network all fill in the same thing.
 @derive(Copy)
@@ -75,6 +76,8 @@ pub struct Racer {
     pub down: bool = false, pub ready: f32 = 0.0, pub age: f32 = 0.0, pub spent: bool = false
     /// How much of a slide's boost is still to wear off, and seconds until the next one.
     pub burst: f32 = 0.0, pub cool: f32 = 0.0
+    /// Seconds a fresh slide still ducks and trips, and until a rival looks out for another attack.
+    pub keen: f32 = 0.0, pub wary: f32 = 0.0
     /// Seconds left on a wall, 0 when off one, and the way out from it.
     pub cling: f32 = 0.0, pub nx: f32 = 0.0, pub nz: f32 = 0.0
     /// The wall last run. It MUST NOT be caught again before landing, or one wall could be climbed.
@@ -284,6 +287,7 @@ pub fn World.step(mut w: World) {
         if w.countdown > 0 { w.racers[i].wish = Wish {} }
         w.act(i)
     }
+    w.trips()
     w.part_racers()
     w.move_gear()
 }
@@ -300,7 +304,9 @@ priv fn World.act(mut w: World, i: u64) {
     }
     r.stun = std.f32.max(0.0, r.stun - DT)
     r.safe = std.f32.max(0.0, r.safe - DT)
+    let winding = r.swing > FOLLOW
     r.swing = std.f32.max(0.0, r.swing - DT)
+    r.keen = std.f32.max(0.0, r.keen - DT)
     r.rest = std.f32.max(0.0, r.rest - DT)
     r.late = std.f32.max(0.0, r.late - DT)
     r.early = std.f32.max(0.0, r.early - DT)
@@ -322,7 +328,9 @@ priv fn World.act(mut w: World, i: u64) {
     r.wish.back = false
     if wish.back && r.stun <= 0.0 && r.finish == 0 { w.racers[i] = w.returned(r); return }
     w.stride(i, mut r, wish, reeling)
-    if wish.shove && r.rest <= 0.0 && r.stun <= 0.0 { r = w.shove(i, r) }
+    if wish.shove && r.rest <= 0.0 && r.stun <= 0.0 { w.wind_up(i, mut r) }
+    // Being knocked down takes the swing away, and so does dropping into a slide.
+    if winding && r.swing <= FOLLOW && !(r.sliding && r.on) { w.shove(i, mut r) }
 
     // Move, one direction at a time so racers slide along walls.
     let stunned = r.stun > 0.0
@@ -417,7 +425,7 @@ pub fn World.returned(w: World, r: Racer) -> Racer {
     let x = p.x - dz * across
     let z = p.z + dx * across
     let y = w.floor(x, z).y
-    Racer { x, z, y: (if y > w.level.sea { y } else { w.level.sea + 6.0 }) + 2.5, vx: 0.0, vy: 0.0, vz: 0.0, on: false, sliding: false, hopping: false, down: false, ready: 0.0, spent: false, burst: 0.0, cool: 0.0, cling: 0.0, used: NO_WALL, grace: 0.0, away: 0.0, flung: false, stun: 0.0, out: 0.0, line: 0.0, cast: 0.0, way: 0, gate: 0, stay: 0.0, wait: (w.tick % 53).to_f32() * 0.01, safe: 2.6, leg: r.save, along: w.miles[r.save.to_u64()], best: 0.0, idle: 0.0, face: std.f32.atan2(dx, dz), ..r }
+    Racer { x, z, y: (if y > w.level.sea { y } else { w.level.sea + 6.0 }) + 2.5, vx: 0.0, vy: 0.0, vz: 0.0, on: false, sliding: false, hopping: false, down: false, ready: 0.0, spent: false, burst: 0.0, cool: 0.0, keen: 0.0, wary: 0.0, swing: 0.0, cling: 0.0, used: NO_WALL, grace: 0.0, away: 0.0, flung: false, stun: 0.0, out: 0.0, line: 0.0, cast: 0.0, way: 0, gate: 0, stay: 0.0, wait: (w.tick % 53).to_f32() * 0.01, safe: 2.6, leg: r.save, along: w.miles[r.save.to_u64()], best: 0.0, idle: 0.0, face: std.f32.atan2(dx, dz), ..r }
 }
 
 /// Knocks a racer flying, unless they were hit a moment ago. Says whether it landed.
@@ -432,31 +440,14 @@ pub fn World.knock(mut w: World, i: u64, vx: f32, vz: f32, up: f32, stun: f32) -
     r.hopping = false
     r.sliding = false
     r.cling = 0.0
+    r.swing = 0.0
+    r.keen = 0.0
     r.stun = stun
     r.safe = stun + 0.9
     r.line = 0.0
     w.racers[i] = r
     w.say(KNOCKED, i, r, 1.0)
     true
-}
-
-pub fn World.shove(mut w: World, i: u64, r: Racer) -> Racer {
-    let me = r
-    let (fx, fz) = std.f32.sin_cos(r.face)
-    me.rest = 0.8
-    me.swing = 0.28
-    me.vx += fx * 3.0
-    me.vz += fz * 3.0
-    w.say(SWUNG, i, me, 1.0)
-    for j in 0..w.racers.len() {
-        if j == i { continue }
-        let o = w.racers[j]
-        let dx = o.x - r.x
-        let dz = o.z - r.z
-        let d = std.f32.hypot(dx, dz)
-        if d < 2.2 && std.f32.abs(o.y - r.y) < 1.4 && dx * fx + dz * fz > d * 0.3 && w.knock(j, fx * 13.0, fz * 13.0, 6.0, 0.75) { me.shoves += 1; w.spill(j, fx, fz) }
-    }
-    me
 }
 
 priv fn World.hazards(mut w: World, i: u64) {

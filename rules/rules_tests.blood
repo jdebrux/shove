@@ -93,12 +93,16 @@ test "a shove hits whoever is in front, once" {
     w.racers[0].x = 0.0; w.racers[0].z = 0.0
     w.racers[1].x = 0.0; w.racers[1].z = -1.5
     w.racers[2].x = 0.0; w.racers[2].z = 1.5
-    w.racers[0].wish.shove = true
-    w.step()
-    assert heard(w, KNOCKED, 1) && !heard(w, KNOCKED, 2) && w.racers[0].shoves == 1
+    for k in 0..3 { w.racers[k].vz = -TOP_SPEED }
+    let hit = false
+    for t in 0..14 {
+        for k in 0..3 { w.racers[k].wish = Wish { z: -1.0, shove: k == 0 && t == 0 } }
+        w.step()
+        assert !heard(w, KNOCKED, 2)
+        hit = hit || heard(w, KNOCKED, 1)
+    }
+    assert hit && w.racers[0].shoves == 1
     assert !w.knock(1, 0.0, 0.0, 1.0, 1.0)
-    for _ in 0..30 { w.step() }
-    assert w.racers[1].z < -4.0
 }
 
 test "the finish is recorded once" {
@@ -380,9 +384,14 @@ test "a shove knocks gear loose, whoever reaches it keeps it, and shoving them g
     w.racers[0].z = 0.0
     w.racers[1].x = 0.0
     w.racers[1].z = -1.5
-    w.racers[0].wish.shove = true
-    w.step()
-    assert heard(w, DROPPED, 1) && w.loose.len() == 1 && w.racers[1].holds(Gear.Plank) == 2 && w.racers[1].lost == 1
+    let dropped = false
+    for t in 0..14 {
+        for k in 0..2 { if t == 0 { w.racers[k].vz = -TOP_SPEED }; w.racers[k].wish = Wish { z: -1.0, shove: k == 0 && t == 0 } }
+        w.step()
+        dropped = dropped || heard(w, DROPPED, 1)
+        if dropped { break }
+    }
+    assert dropped && w.loose.len() == 1 && w.racers[1].holds(Gear.Plank) == 2 && w.racers[1].lost == 1
     for _ in 0..120 { if w.loose.len() > 0 { let g = w.loose[0]; let d = std.f32.max(0.1, std.f32.hypot(g.x - w.racers[0].x, g.z - w.racers[0].z)); w.racers[0].wish = Wish { x: (g.x - w.racers[0].x) / d, z: (g.z - w.racers[0].z) / d } }; w.step(); if heard(w, TOOK, 0) { break } }
     assert w.racers[0].pack[1].gear == Gear.Plank && w.racers[0].pack[1].owner == 1 && w.racers[0].steals == 1
     // The thief loses what they stole before what they brought.
@@ -502,8 +511,8 @@ test "a shove or a grapple frees a gate" {
         assert w.doors[0].holder == 1
         place(mut w, 0, -3.0, if by_rope { 2.0 } else { -3.5 })
         w.racers[0].wish = Wish { left: by_rope, shove: !by_rope }
-        w.step()
-        w.step()
+        // A shove takes a moment to land.
+        for _ in 0..(if by_rope { 2u32 } else { 14u32 }) { w.step() }
         assert w.doors[0].holder == NOBODY && w.racers[1].stun > 0.0
         // The gate stops whoever was hauled at it.
         wait(mut w, 90)

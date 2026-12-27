@@ -3,7 +3,7 @@ import { bits, CUE, wrap } from './race.js'
 
 export const SEATS = 6
 // These MUST match server/server.blood, server/room.blood and rules/replay.blood.
-const VERSION = 2, SAY = { MAKE: 1, JOIN: 2, BACK: 3, PICK: 4, CHOOSE: 5, START: 6, WISH: 7, AGAIN: 8, LEAVE: 9 }, HEAR = { WELCOME: 1, ROOM: 2, REFUSED: 3, GO: 4, TAPE: 5 }
+const VERSION = 3, SAY = { MAKE: 1, JOIN: 2, BACK: 3, PICK: 4, CHOOSE: 5, START: 6, WISH: 7, AGAIN: 8, LEAVE: 9 }, HEAR = { WELCOME: 1, ROOM: 2, REFUSED: 3, GO: 4, TAPE: 5 }
 const PRINTED = 128, OVER = 129, AWAY = 1 << 23, STEER = 65535 | 3 << 21, BUTTONS = 31 << 16, STILL = 128 | 128 << 8
 /** Why the server said no. The last two never come from it. */
 export const WHY = { WRONG: 1, FULL: 2, BUSY: 3, TRIES: 4, GONE: 5, TAKEN: 6, OLD: 7, NOWHERE: 8, LOST: 9 }

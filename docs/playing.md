@@ -1,6 +1,6 @@
 # Playing
 
-## Controls, gear and gates
+## Controls
 
 | | Keyboard | Gamepad |
 |---|---|---|
@@ -28,7 +28,20 @@ The camera turns only for you. Run forward and to one side and it comes round be
 
 On a touch screen, drag on the left to move and on the right to look. The rest are buttons.
 
-Everyone brings one piece of gear and has room for one more. A shove knocks the newest piece loose, and whoever reaches it keeps it. Gear that sinks or lies too long goes back to whoever brought it.
+## Fighting
+
+A shove takes a moment to land, so it can be seen coming.
+
+- **At a run**, a shove knocks its victim down, halves their speed and shakes gear loose. **From a standstill** it only nudges.
+- **Slide into someone** to trip them.
+- A **fresh slide**, the kind that kicks you forward, also passes under a shove. You get one every 2 seconds.
+- **Jump** over a slide. A shove still reaches you in the air.
+
+On island trips a shove works at any speed, and lands at once.
+
+## Gear and gates
+
+Everyone brings one piece of gear and has room for one more. A hard hit knocks the newest piece loose, and whoever reaches it keeps it. Gear that sinks or lies too long goes back to whoever brought it.
 
 - **Plank**: bridges a gap up to 12 m wide, or leans on a wall up to 3 m high. Anyone can run along it. Press again to take it up, whoever is on it.
 - **Grapple**: swings up to a hook within 15 m, or hauls back a rival just ahead.

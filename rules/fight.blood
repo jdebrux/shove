@@ -1,0 +1,96 @@
+/// Racers against racers: shoves, trips, and what being hit costs. Each attack has an answer: a slide ducks a shove, a jump clears a slide,
+/// and a shove reaches someone in the air. Islands keep the plain shove, or their pests could not be moved.
+namespace rules
+
+/// Seconds a shove takes to land, which MUST be long enough to see it coming, and how long the arms then stay out.
+pub const WINDUP: f32 = 0.2
+pub const FOLLOW: f32 = 0.28
+const REST: f32 = 0.8
+/// How long a fresh slide, the kind that gives a boost, ducks shoves and trips.
+pub const KEEN: f32 = 0.6
+
+/// A racer no faster than this hits with no weight at all. Full weight, 1, comes at running speed.
+const SOFT: f32 = 6.0
+const HEAVIEST: f32 = 1.25
+/// From this weight up, a hit knocks its victim off their feet and shakes gear loose. Below it, they are only nudged.
+const HARD: f32 = 0.5
+
+priv fn weight(r: Racer) -> f32 { std.f32.clamp((std.f32.hypot(r.vx, r.vz) - SOFT) / (TOP_SPEED - SOFT), 0.0, HEAVIEST) }
+
+/// Whether they are low and quick enough to pass under a shove, and to trip whoever they meet.
+pub fn ducking(r: Racer) -> bool { r.on && r.sliding && r.keen > 0.0 }
+
+/// Starts a shove. There is none from a slide, which is an attack of its own.
+pub fn World.wind_up(mut w: World, i: u64, mut r: Racer) {
+    if r.sliding && r.on && !w.roam { return }
+    r.rest = REST
+    r.swing = if w.roam { FOLLOW } else { WINDUP + FOLLOW }
+    w.say(SWUNG, i, r, 1.0)
+    if w.roam { w.shove(i, mut r) }
+}
+
+/// The arms arrive, and hit whoever is in reach in front.
+pub fn World.shove(mut w: World, i: u64, mut r: Racer) {
+    let (fx, fz) = std.f32.sin_cos(r.face)
+    let much = weight(r)
+    r.vx += fx * 3.0
+    r.vz += fz * 3.0
+    for j in 0..w.racers.len() {
+        if j == i { continue }
+        let o = w.racers[j]
+        let dx = o.x - r.x
+        let dz = o.z - r.z
+        let d = std.f32.hypot(dx, dz)
+        if d >= 2.2 || std.f32.abs(o.y - r.y) >= 1.4 || dx * fx + dz * fz <= d * 0.3 { continue }
+        if w.roam {
+            if w.knock(j, fx * 13.0, fz * 13.0, 6.0, 0.75) { r.shoves += 1; w.spill(j, fx, fz) }
+        } else if !ducking(o) && w.hit(j, fx, fz, much, 3.2 + 2.0 * much) { r.shoves += 1 }
+    }
+}
+
+/// Trips whoever a fresh, fast slide runs into, unless they are in the air or low themselves.
+pub fn World.trips(mut w: World) {
+    if w.roam { return }
+    for i in 0..w.racers.len() {
+        let r = w.racers[i]
+        let much = weight(r)
+        if !ducking(r) || r.out > 0.0 || much < HARD { continue }
+        let speed = std.f32.hypot(r.vx, r.vz)
+        let fx = r.vx / speed
+        let fz = r.vz / speed
+        for j in 0..w.racers.len() {
+            let o = w.racers[j]
+            if j == i || !o.on || ducking(o) || std.f32.abs(o.y - r.y) > 0.6 { continue }
+            let dx = o.x - r.x
+            let dz = o.z - r.z
+            let d = std.f32.hypot(dx, dz)
+            if d < 1.2 && dx * fx + dz * fz > d * 0.5 && w.hit(j, fx, fz, much, 2.6 + 1.2 * much) { w.racers[i].shoves += 1 }
+        }
+    }
+}
+
+/// Hits someone along `fx, fz` with this much weight. Says whether it knocked them down.
+priv fn World.hit(mut w: World, j: u64, fx: f32, fz: f32, much: f32, up: f32) -> bool {
+    let o = w.racers[j]
+    if o.safe > 0.0 || o.out > 0.0 { return false }
+    let old = std.f32.hypot(o.vx, o.vz)
+    let hard = much >= HARD
+    let push = if hard { 5.0 + 4.0 * much } else { 2.0 + 5.0 * much }
+    let keep = if hard { 1.0 - 0.5 * much } else { 1.0 }
+    let vx = o.vx * keep + fx * push
+    let vz = o.vz * keep + fz * push
+    // A hit MUST NOT leave a runner faster than it found them, even from behind.
+    let most = std.f32.max(old * keep, push - old * 0.5)
+    let k = std.f32.min(1.0, most / std.f32.max(std.f32.hypot(vx, vz), 0.001))
+    if !hard {
+        w.racers[j].vx = vx * k
+        w.racers[j].vz = vz * k
+        // Just long enough off balance to be moved.
+        w.racers[j].stun = std.f32.max(o.stun, 0.12)
+        w.say(BUMPED, j, o, much)
+        return false
+    }
+    if !w.knock(j, vx * k, vz * k, up, 0.25 + 0.15 * much) { return false }
+    w.spill(j, fx, fz)
+    true
+}

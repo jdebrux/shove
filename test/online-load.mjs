@@ -19,7 +19,7 @@ if (process.env.PORT) {
     s.write(`GET /online HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}\r\nOrigin: http://127.0.0.1:${port}\r\n\r\n`); s.write(frame(hello))
   })
   const leads = []
-  for (let r = 0; r < rooms; r++) { const code = await enter([1, 2, 1, ...text(process.env.COURSE)]); leads.push(all.at(-1)); for (let i = 1; i < +process.env.PEOPLE; i++) await enter([2, 2, 2, ...text(code)]) }
+  for (let r = 0; r < rooms; r++) { const code = await enter([1, 3, 1, ...text(process.env.COURSE)]); leads.push(all.at(-1)); for (let i = 1; i < +process.env.PEOPLE; i++) await enter([2, 3, 2, ...text(code)]) }
   process.send('ready'); await new Promise(d => process.once('message', d)); leads.forEach(l => l.s.write(frame([6])))
   setInterval(() => { const now = performance.now(); all.forEach((m, i) => { if (!m.began) return; const t = Math.floor((now - m.began) * 0.06) + 6, w = (t / 20 + i | 0) % 5; m.s.write(frame([7, 1, t & 255, t >> 8 & 255, t >> 16, 0, 60 + w * 34, 1 + w * 9, t % 50 === i % 50 ? 1 : 0])) }) }, 1000 / 60)
 } else {

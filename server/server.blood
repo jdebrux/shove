@@ -3,7 +3,7 @@
 namespace server
 
 /// Goes up whenever the messages change, so that an old page is told to reload.
-const VERSION: u8 = 2
+const VERSION: u8 = 3
 
 // What a page says. The first byte of a message is one of these.
 /// Version, gear, then the course. Makes a room.

@@ -6,6 +6,8 @@ const SIZE = 1.06
 
 // Each pose is: hip height, lean, twist, (spare), head turn, then three angles for each arm and two for each leg.
 const SHOVE = [0.86, 0.7, 0, 0, 0, -2.1, -0.08, -0.1, -2.1, 0.08, -0.1, -1, 0.9, 0.7, 0.35]
+// Arms flung out and back before a shove, over whatever the legs are doing. They MUST show from behind. FOLLOW MUST match rules/fight.blood.
+const FOLLOW = 0.28, drawn = p => [p[0] - 0.06, -0.12, 0.35, p[3], p[4], 0.7, -1.75, -0.9, 0.7, 1.75, -0.9, ...p.slice(11)]
 const RISE = [0.92, 0.4, 0, 0, 0, -2.5, -0.5, -0.5, 0.6, 0.9, -0.7, -1.6, 1.7, 0.1, 1.1]
 const FALL = [0.92, 0.15, 0, 0, 0, -1.4, -1.3, -0.3, -1.4, 1.3, -0.3, -0.9, 0.8, -0.3, 0.5]
 // Hanging from a rope, and holding one that has caught somebody.
@@ -33,7 +35,7 @@ export class Pose {
     // A wall is run like ground, with the body leant out from it.
     const footed = r.on || r.wall !== 0 && r.stun <= 0
     this.wall += ((r.stun > 0 ? 0 : r.wall) - this.wall) * ease(14, dt)
-    const goal = r.stun > 0 ? flail(time) : r.rope ? (r.on ? HAUL : HANG) : r.swing > 0 ? SHOVE : r.sliding && r.on ? SLIDE : !footed ? (r.vy > 0 ? RISE : FALL) : run(this.phase, k)
+    const goal = r.stun > 0 ? flail(time) : r.rope ? (r.on ? HAUL : HANG) : r.swing > FOLLOW ? drawn(run(this.phase, k)) : r.swing > 0 ? SHOVE : r.sliding && r.on ? SLIDE : !footed ? (r.vy > 0 ? RISE : FALL) : run(this.phase, k)
     const pull = ease(footed && r.stun <= 0 ? 24 : 16, dt)
     this.joints = this.joints.map((v, i) => v + (goal[i] - v) * pull)
     this.pitch += ((r.stun > 0 ? -0.85 : footed ? 0 : clamp(-r.vy * 0.022, -0.3, 0.3)) - this.pitch) * ease(12, dt)
