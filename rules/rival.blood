@@ -148,7 +148,8 @@ pub fn World.think(mut w: World, i: u64) {
     let (dx, dz) = w.heading(k.to_u32())
     // In their own lane a runner can wait at the inside of a sharp corner for ever, or circle it at full speed.
     let lost = w.long() && r.on && r.idle > 1.5
-    let across = if lost { 0.0 } else { r.lane * (a.wide + (b.wide - a.wide) * t) }
+    // Nor MUST a lane that keeps missing the same jump keep them there for ever.
+    let across = if lost || r.falls > 5 { 0.0 } else { r.lane * (a.wide + (b.wide - a.wide) * t) }
     let tx = a.x + (b.x - a.x) * t - dz * across
     let tz = a.z + (b.z - a.z) * t + dx * across
     let stop = r.along >= w.miles[last] - 1.0
