@@ -201,6 +201,7 @@ priv fn World.slide(mut w: World, i: u64, mut r: Racer, wish: Wish, pushing: boo
         r.vx = wx * speed
         r.vz = wz * speed
     }
+    r.keen = 0.0
     if r.cool > 0.0 { return }
     // A boost MUST NOT stack on speed already there, or chaining slides would beat running.
     let add = std.f32.clamp(top + KICK - speed, 0.0, KICK)
@@ -208,6 +209,7 @@ priv fn World.slide(mut w: World, i: u64, mut r: Racer, wish: Wish, pushing: boo
     r.vz += r.vz / speed * add
     r.burst = add
     r.cool = COOL
+    r.keen = KEEN
     w.say(SLID, i, r, 1.0)
 }
 

@@ -94,6 +94,47 @@ priv fn World.grudge(w: World, i: u64, r: Racer) -> u64 {
     nobody
 }
 
+/// The share of attacks that a rival of full skill answers.
+const NERVE: f32 = 0.5
+
+/// Whether the floor goes on far enough for a slide or a jump that a rival does not need to make.
+priv fn World.room_ahead(w: World, r: Racer, far: f32) -> bool {
+    let fast = std.f32.max(0.001, std.f32.hypot(r.vx, r.vz))
+    let way = Wish { x: r.vx / fast, z: r.vz / fast }
+    !w.drop(r, way, far * 0.5) && !w.drop(r, way, far)
+}
+
+/// Sees an attack coming now and then, and unless it is `early`, shoves and slides at whoever is in the way. `keen_to` is the chance of a shove.
+priv fn World.tussle(mut w: World, i: u64, mut r: Racer, mut wish: Wish, early: bool, keen_to: f32) {
+    r.wary = std.f32.max(0.0, r.wary - DT)
+    let (fx, fz) = std.f32.sin_cos(r.face)
+    let fast = std.f32.hypot(r.vx, r.vz)
+    let shoves = !early && r.rest <= 0.0 && w.roll() < keen_to
+    for j in 0..w.racers.len() {
+        let o = w.racers[j]
+        let ox = o.x - r.x
+        let oz = o.z - r.z
+        let far = std.f32.hypot(ox, oz)
+        if j == i || o.finish > 0 || far > 5.0 || std.f32.abs(o.y - r.y) > 1.4 { continue }
+        let (s, c) = std.f32.sin_cos(o.face)
+        let winding = o.swing > FOLLOW && far < 3.0 && -(ox * s + oz * c) > far * 0.5
+        let coming = ducking(o) && -(ox * o.vx + oz * o.vz) > far * std.f32.hypot(o.vx, o.vz) * 0.8
+        // One look at each attack, or a chance on every tick would add up to seeing them all.
+        if (winding || coming) && r.wary <= 0.0 && r.on {
+            r.wary = 0.8
+            if w.roll() < NERVE * r.skill {
+                if winding && fast > 5.0 && r.cool <= 0.0 && w.room_ahead(r, 9.0) { wish.slide = true }
+                if coming && w.room_ahead(r, 10.0) { wish.jump = true }
+            }
+        }
+        let ahead = ox * fx + oz * fz
+        if shoves && far < 2.0 && ahead > 0.8 { wish.shove = true }
+        // The dice are rolled only with someone to slide at, so that a rival alone runs the same race whatever the rules of fighting.
+        let lined_up = !early && r.cool <= 0.0 && fast > 10.0 && r.on && o.on && far > 1.5 && far < 4.5 && ahead > far * 0.9
+        if lined_up && w.roll() < 0.01 && w.room_ahead(r, 9.0) { wish.slide = true }
+    }
+}
+
 pub fn World.think(mut w: World, i: u64) {
     let r = w.racers[i]
     let last = w.level.route.len() - 1
@@ -204,15 +245,11 @@ pub fn World.think(mut w: World, i: u64) {
             if w.roll() < r.skill - 0.14 + care { wish.jump = true }
         }
     }
-    if w.clock > 4 * TICKS && r.rest <= 0.0 && r.finish == 0 && w.roll() < (if foe < w.racers.len() { 0.2 } else if free { 0.03 } else { 0.012 }) {
-        let (fx, fz) = std.f32.sin_cos(r.face)
-        for j in 0..w.racers.len() {
-            let o = w.racers[j]
-            let ox = o.x - r.x
-            let oz = o.z - r.z
-            if j != i && o.finish == 0 && std.f32.hypot(ox, oz) < 2.0 && ox * fx + oz * fz > 0.8 { wish.shove = true }
-        }
-    }
+    // A fresh slide is held through its boost, then let go.
+    wish.slide = r.sliding && r.keen > 0.15
+    // Nobody is set upon in the first few seconds, but an attack is still answered.
+    let early = w.clock <= 4 * TICKS
+    if r.finish == 0 { w.tussle(i, mut r, mut wish, early, if foe < w.racers.len() { 0.2 } else if free { 0.03 } else { 0.012 }) }
     // Take a plank up once over it, before anyone else can use it.
     for p in w.planks {
         if p.who.to_u64() != i { continue }
