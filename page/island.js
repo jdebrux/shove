@@ -38,6 +38,8 @@ class Trip {
   wish(...at) { this.race.wish(...at) }
   hint(who) { return this.race.hint(who) }
   floor(x, z) { return this.race.floor(x, z) }
+  /** An island shove lands at once, so there is nobody to ring. */
+  mark() { return -1 }
   auto() {}
   print() { return rules.island_print(this.outing, this.race.handle) >>> 0 }
   close() { rules.island_end(this.outing); this.race.close(); this.scene.dispose() }

@@ -21,7 +21,16 @@ export class Chase {
   }
   save() { try { localStorage.pierCam = JSON.stringify(this.set) } catch {} }
   /** Snaps behind a racer who faces `yaw`. */
-  cut(yaw, y = 0) { Object.assign(this, { heading: yaw, y, level: y, looked: 0, safe: 0, kick: 0 }) }
+  cut(yaw, y = 0) { Object.assign(this, { heading: yaw, y, level: y, looked: 0, safe: 0, kick: 0, trauma: 0, push: 0 }) }
+  /** A hit: a shudder and a quick push in. Nothing with camera swing off. */
+  jolt(shudder, push) { if (this.set.swing) { this.trauma = Math.min(1, this.trauma + shudder); this.push = Math.max(this.push, push) } }
+  /** MUST be called straight after `follow`, which sets the lens afresh. */
+  shake(time, dt) {
+    const s = this.trauma * this.trauma, wob = n => Math.sin(time * n) * Math.sin(time * n * 2.3 + n), lens = this.lens
+    lens.rotateX(wob(47) * 0.035 * s); lens.rotateY(wob(61) * 0.035 * s); lens.rotateZ(wob(53) * 0.05 * s)
+    if (this.push) { lens.fov -= this.push * 6; lens.updateProjectionMatrix() }
+    this.trauma = Math.max(0, this.trauma - dt * 2.6); this.push = Math.max(0, this.push - dt * 6)
+  }
   /** The player turns it by hand. It stays where they leave it. */
   turn(by) { if (by) { this.heading += by; this.looked = 0.5 } }
   /** Centres the picture in the top left `w` by `h` pixels of the window, which is what the menu leaves free. `back` above 1 shows more around it. */
