@@ -1,6 +1,6 @@
 // The rules live in Blood, compiled to WebAssembly. This file only passes numbers in and out.
 export const TICK = 1 / 60
-export const CUE = { JUMPED: 1, LANDED: 2, SPLASHED: 3, KNOCKED: 4, SWUNG: 5, SAVED: 6, FINISHED: 7, SLID: 20, LAID: 8, PULLED: 9, HOOKED: 10, YANKED: 11, DROPPED: 12, TOOK: 13, HOME: 14, NOPE: 15, OPENED: 16, SHUT: 17, BOLTED: 18, FREED: 19 }
+export const CUE = { JUMPED: 1, LANDED: 2, SPLASHED: 3, KNOCKED: 4, SWUNG: 5, SAVED: 6, FINISHED: 7, SLID: 20, BUMPED: 21, LAID: 8, PULLED: 9, HOOKED: 10, YANKED: 11, DROPPED: 12, TOOK: 13, HOME: 14, NOPE: 15, OPENED: 16, SHUT: 17, BOLTED: 18, FREED: 19 }
 
 // These MUST match `race_read` in web/web.blood.
 const HEAD = 11, RACER = 28, EVENT = 6, ROOM = 4096

@@ -29,7 +29,7 @@ function gear({ race, me: ME }, cue, who, other, near) {
   if (cue === CUE.YANKED && other === ME) tell(`${The(who)} hauled you back!`, 'bad')
   if (cue === CUE.DROPPED && mine) { sound.play('lost'); tell(other === ME ? `You dropped your ${thing(ME)}!` : `You dropped ${the(other)}’s ${thing(other)}!`, 'bad') }
   if (cue === CUE.TOOK && mine) { sound.play('took'); tell(other === ME ? `You got your ${thing(ME)} back!` : `You have ${the(other)}’s ${thing(other)}!`, 'good') }
-  if (cue === CUE.TOOK && !mine && other === ME) { sound.play('lost'); tell(`${The(who)} has your ${thing(ME)}. Shove them to get it back!`, 'bad', 4) }
+  if (cue === CUE.TOOK && !mine && other === ME) { sound.play('lost'); tell(`${The(who)} has your ${thing(ME)}. Shove them at a run to get it back!`, 'bad', 4) }
   if (cue === CUE.HOME && mine) { sound.play('took'); tell(`Your ${thing(ME)} came back.`, 'good') }
   if (cue === CUE.NOPE && mine) sound.play('nope')
 }
