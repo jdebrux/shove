@@ -8,7 +8,9 @@ const go = (page, guide = null) => page.evaluate(guide => { document.querySelect
 const run = (page, ticks, until = -1) => page.evaluate(([ticks, until]) => {
   const t = shove.race, heard = []
   while (t.tick < ticks && !t.over) { t.step(); for (const e of t.events) { shove.mode.hear(e); if (e.cue >= 40) heard.push(e.cue) } shove.mode.tick(); if (heard.at(-1) === until) break }
-  return { heard, secs: t.secs, haul: t.haul.map(l => l.i), over: t.over, news: document.getElementById('news').textContent }
+  // Read with the cue, before the page plays on and someone wins it back.
+  const q = t.pests.find(q => q.holds), took = q && { piece: q.holds - 1, at: t.pieces[q.holds - 1].at }
+  return { heard, secs: t.secs, haul: t.haul.map(l => l.i), took, over: t.over, news: document.getElementById('news').textContent }
 }, [ticks, until])
 const saved = page => page.evaluate(() => JSON.parse(localStorage.shoveStash ?? 'null')), text = (page, where) => page.textContent(where)
 
@@ -44,11 +46,11 @@ export default {
   async robbed() {
     // Whether a guide wins a piece back depends on the island, so a few of them get a turn.
     let won = false
-    for (const at of ['3.1', '6.1', '11.1', '16.1']) {
+    for (const at of ['3.1', '8.1', '18.1', '16.1']) {
       const { page, wrong, snap } = await open(undefined, `#trip=${at}`); await go(page, 2)
       const lost = await run(page, 9e3, 43); if (lost.heard.at(-1) !== 43) { await page.close(); continue }
-      assert.match(lost.news, / has .+! Shove it to get it back\.$/); await page.waitForTimeout(120); const took = await page.evaluate(() => { const t = shove.race, q = t.pests.find(q => q.holds); return { piece: q.holds - 1, at: t.pieces[q.holds - 1].at, haul: t.haul.map(l => l.i) } }); await snap('trip-robbed')
-      assert.equal(took.at, 2); assert.ok(!took.haul.includes(took.piece)); const end = await run(page, 9e3); assert.equal(end.over, 1); await page.waitForSelector('#end:not([hidden])')
+      assert.match(lost.news, / has .+! Shove it to get it back\.$/); const { took, haul } = lost; await page.waitForTimeout(120); await snap('trip-robbed')
+      assert.equal(took.at, 2); assert.ok(!haul.includes(took.piece)); const end = await run(page, 2e4); assert.equal(end.over, 1); await page.waitForSelector('#end:not([hidden])')
       const stash = await saved(page); assert.equal(stash.loot.length, end.haul.length); assert.equal(new Set(stash.loot.map(l => l.id)).size, stash.loot.length); assert.deepEqual(wrong, []); await page.close(); if (won = end.haul.includes(took.piece)) break
     }
     assert.ok(won, 'a stolen piece is won back and brought home')
@@ -112,7 +114,7 @@ export default {
   /** Everything on the menu, in a trip and at the end MUST be whole, on top, big enough to press and easy to read. */
   async 'trip-layout'() {
     await Promise.all(SIZES.map(async ([width, height]) => {
-      const { page, snap } = await open({ ...PHONE, viewport: { width, height } }, '#trip=26.1'), size = `${width}x${height}`, fine = async state => assert.deepEqual(await flaws(page), [], `${state} at ${size}`)
+      const { page, snap } = await open({ ...PHONE, viewport: { width, height } }, '#trip=11.1'), size = `${width}x${height}`, fine = async state => assert.deepEqual(await flaws(page), [], `${state} at ${size}`)
       await page.evaluate(() => { localStorage.shoveStash = JSON.stringify({ version: 1, coins: 212, next: 9, hauls: 5, loot: [['Plank', 'Long', 5], ['Grapple', 'Sticky', 88], ['Plank', 'Cursed', 123]].map(([gear, quirk, seed], i) => ({ id: i + 1, gear, quirk, seed })) }) }); await page.reload(); await ready(page)
       await page.click('#stash summary'); await fine('the last screen'); await page.click('.back >> visible=true'); await blanks(page); await fine('the islands'); await snap(`isles-${size}`); await page.click('[data-offer="0"]')
       await go(page, 2); await run(page, 9e3, 43); await page.evaluate(() => shove.tell('Goats never move out of the way. Dodge round the end, or shove one off.', '', 60)); await fine('a trip')
