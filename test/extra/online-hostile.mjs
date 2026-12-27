@@ -16,7 +16,7 @@ class Raw {
   shut(ms = 3000) { return until('the server to hang up', () => !this.open, ms) }
   async words() { await until('an answer', () => this.got.includes('\r\n\r\n') || !this.open, 3000); return this.got.toString('latin1') }
 }
-const V = 2, text = s => [...Buffer.from(s)], good = async () => { const r = new Raw().hello(); assert.match(await r.words(), /^HTTP\/1.1 101/); r.got = Buffer.alloc(0); return r }
+const V = 3, text = s => [...Buffer.from(s)], good = async () => { const r = new Raw().hello(); assert.match(await r.words(), /^HTTP\/1.1 101/); r.got = Buffer.alloc(0); return r }
 const told = r => until('a word', () => r.got.length >= 4, 3000).then(() => [r.got[2], r.got[3]])
 
 // Four friends, on the course the whole time.
