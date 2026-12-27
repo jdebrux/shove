@@ -32,6 +32,8 @@ pub fn Guide.send(mut g: Guide, greed: u32) { g.greed = std.num.min(greed, 2); g
 
 /// How fast someone gets about on an island, all told, in metres a second. Paths twist, and hazards make people wait.
 const AMBLE: f32 = 4.6
+/// The guide picks its way and does not sprint. This is the fastest it runs, in metres a second.
+const PACE: f32 = 9.2
 
 /// The steps from one ground to another, or nothing if there is no dry way with this gear. Ends in the middle of the last ground.
 pub fn Island.route(n: Island, from: u32, to: u32, gear: Gear, sea: f32) -> Option<Vec<Step>> {
@@ -174,6 +176,8 @@ pub fn Trip.guide(mut t: Trip, mut w: World, mut g: Guide) {
     let wish = t.take_step(w, mut g, r)
     // Anything within arm's reach and in the way gets a shove.
     if g.greed > 0 { for q in t.pests { let o = w.racers[q.who.to_u64()]; if o.stun <= 0.0 && o.out <= 0.0 && within(r, o) { wish.shove = true } } }
+    wish.x *= PACE / TOP_SPEED
+    wish.z *= PACE / TOP_SPEED
     w.racers[0].wish = wish
 }
 
@@ -205,12 +209,12 @@ priv fn World.meets(w: World, r: Racer, ahead: f32) -> bool {
     false
 }
 
-/// A jump is over the top of things from 0.14 to 0.55 seconds after it starts, so that is where the meeting MUST fall.
+/// A jump is over the top of things from 0.13 to 0.44 seconds after it starts, so that is where the meeting MUST fall.
 priv fn World.threat(w: World, r: Racer) -> Heed {
     let first: f32 = 9.0
     for i in 0..=22 {
         let t = i.to_f32() * 0.04
-        if w.meets(r, t) { if first > 8.0 { first = t } } else if first < 8.0 { return if first > 0.34 { Heed.Fine } else if t <= 0.56 { Heed.Jump } else if first < 0.28 { Heed.Wait } else { Heed.Fine } }
+        if w.meets(r, t) { if first > 8.0 { first = t } } else if first < 8.0 { return if first > 0.27 { Heed.Fine } else if t <= 0.45 { Heed.Jump } else if first < 0.22 { Heed.Wait } else { Heed.Fine } }
     }
     if first < 0.3 { Heed.Wait } else { Heed.Fine }
 }
@@ -268,7 +272,7 @@ priv fn Trip.take_step(t: Trip, w: World, mut g: Guide, r: Racer) -> Wish {
         }
         Act.Raft => {
             let q = w.level.rafts[s.n.to_u64()]
-            let air: f32 = 0.62
+            let air: f32 = 0.5
             let (ax, az) = w.raft_at(s.n.to_u64(), if r.on { air } else { std.f32.max(0.1, air * 0.5) })
             wish = toward(r, ax, az, std.f32.clamp(std.f32.hypot(ax - r.x, az - r.z) / 1.2, 0.0, 1.0))
             let under = w.floor(r.x, r.z).raft
@@ -286,7 +290,7 @@ priv fn Trip.take_step(t: Trip, w: World, mut g: Guide, r: Racer) -> Wish {
         }
         Act.Lay => {
             let mine = false
-            for p in w.planks { if p.who == 0 { if std.f32.hypot((p.x0 + p.x1) * 0.5 - r.x, (p.z0 + p.z1) * 0.5 - r.z) < 9.0 { mine = true } else { wish.left = true } } }
+            for p in w.planks { if p.who == 0 { if std.f32.hypot((p.x0 + p.x1) * 0.5 - r.x, (p.z0 + p.z1) * 0.5 - r.z) < 16.0 { mine = true } else { wish.left = true } } }
             if !mine && r.on && facing { if w.span(r) is .Some(p) { if std.f32.hypot(p.x1 - s.x, p.z1 - s.z) < d { wish.left = true } } }
             if !mine && lip < -1.0 { wish = Wish { left: wish.left } }
         }
