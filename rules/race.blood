@@ -24,7 +24,12 @@ pub const SWUNG: u32 = 5
 pub const SAVED: u32 = 6
 pub const FINISHED: u32 = 7
 pub const SLID: u32 = 20
-pub const BUMPED: u32 = 21
+/// A shove or a trip connected, a lunge met nobody, a flying body or a wall was met, and a hit was rolled out of.
+pub const HIT: u32 = 22
+pub const MISSED: u32 = 23
+pub const BOWLED: u32 = 24
+pub const SLAMMED: u32 = 25
+pub const ROLLED: u32 = 26
 
 /// What a racer wants to do. People, rivals and the network all fill in the same thing.
 @derive(Copy)
@@ -84,6 +89,20 @@ pub struct Racer {
     pub used: u32 = NO_WALL
     /// Time left to kick off a wall just left, time before steering works again after a kick, and whether they are in one.
     pub grace: f32 = 0.0, pub away: f32 = 0.0, pub flung: bool = false
+    /// Seconds a lunge can still connect, and seconds a shove pressed too soon is still remembered.
+    pub live: f32 = 0.0, pub queued: f32 = 0.0
+    /// The way the lunge goes, and the speed they had before it.
+    pub lx: f32 = 0.0, pub lz: f32 = 0.0, pub brought: f32 = 0.0
+    /// Who this lunge or flight has already met, a bit each.
+    pub met: u32 = 0
+    /// Ticks still frozen by a hit.
+    pub stop: u32 = 0
+    /// Thrown by another racer, and by whom.
+    pub flying: bool = false, pub by: u32 = 0
+    /// Seconds since landing from that, and since the one press of slide that counts. `tapped` says that press is used.
+    pub landed: f32 = 9.0, pub since: f32 = 9.0, pub tapped: bool = false
+    /// Seconds left of rolling out, and whether slide was down last tick, even while down.
+    pub rolling: f32 = 0.0, pub held: bool = false
 }
 
 pub struct World {
@@ -287,7 +306,7 @@ pub fn World.step(mut w: World) {
         if w.countdown > 0 { w.racers[i].wish = Wish {} }
         w.act(i)
     }
-    w.trips()
+    w.fight()
     w.part_racers()
     w.move_gear()
 }
@@ -312,6 +331,16 @@ priv fn World.act(mut w: World, i: u64) {
     r.early = std.f32.max(0.0, r.early - DT)
     r.cast = std.f32.max(0.0, r.cast - DT)
     r.tired = std.f32.max(0.0, r.tired - DT)
+    r.queued = std.f32.max(0.0, r.queued - DT)
+    r.rolling = std.f32.max(0.0, r.rolling - DT)
+    r.landed += if r.landed < 8.0 { DT } else { 0.0 }
+    r.since += if r.since < 8.0 { DT } else { 0.0 }
+    // A hit holds both racers still for a moment. Anything they pressed waits.
+    if r.stop > 0 {
+        r.stop -= 1
+        w.racers[i] = r
+        return
+    }
 
     let wish = r.wish
     if wish.left { r = w.use_slot(i, 0, r) }
@@ -327,10 +356,16 @@ priv fn World.act(mut w: World, i: u64) {
     r.wish.shove = false
     r.wish.back = false
     if wish.back && r.stun <= 0.0 && r.finish == 0 { w.racers[i] = w.returned(r); return }
+    if wish.slide && !r.held && r.flying && !r.tapped { r.tapped = true; r.since = 0.0 }
+    r.held = wish.slide
+    // A lunge is committed: steering MUST NOT bend it away from its target.
+    if r.live > 0.0 { wish.x = r.lx; wish.z = r.lz }
     w.stride(i, mut r, wish, reeling)
-    if wish.shove && r.rest <= 0.0 && r.stun <= 0.0 { w.wind_up(i, mut r) }
+    if wish.shove && !w.roam { r.queued = BUFFER }
+    let wants = if w.roam { wish.shove } else { r.queued > 0.0 }
+    if wants && !winding && r.live <= 0.0 && r.rest <= 0.0 && r.stun <= 0.0 { w.wind_up(i, mut r) }
     // Being knocked down takes the swing away, and so does dropping into a slide.
-    if winding && r.swing <= FOLLOW && !(r.sliding && r.on) { w.shove(i, mut r) }
+    if winding && r.swing <= FOLLOW && !(r.sliding && r.on) { w.lunge(i, mut r) }
 
     // Move, one direction at a time so racers slide along walls.
     let stunned = r.stun > 0.0
@@ -340,10 +375,12 @@ priv fn World.act(mut w: World, i: u64) {
     let nz = r.z + r.vz * DT
     for f in w.level.rails { fence(f, mut r, mut nx, mut nz) }
     for c in w.level.curves { fence(lip(c), mut r, mut nx, mut nz) }
+    // A thrown racer comes off a wall. Anyone else stops at it.
+    let thrown = r.flying && stunned
     let side = w.wall(nx + std.f32.signum(r.vx) * BODY, r.z)
-    if side.y > r.y + reach && !side.curved { nx = r.x; r.vx = 0.0; r.line = 0.0 } else if !r.on && !stunned && side.y > r.y && !side.curved { r.y = side.y; r.vy = std.f32.max(r.vy, 0.0) }
+    if side.y > r.y + reach && !side.curved { nx = r.x; if thrown && std.f32.abs(r.vx) > 6.0 { r.vx = -r.vx * 0.7; w.say(SLAMMED, i, r, 1.0) } else { r.vx = 0.0 }; r.line = 0.0 } else if !r.on && !stunned && side.y > r.y && !side.curved { r.y = side.y; r.vy = std.f32.max(r.vy, 0.0) }
     let ahead = w.wall(nx, nz + std.f32.signum(r.vz) * BODY)
-    if ahead.y > r.y + reach && !ahead.curved { nz = r.z; r.vz = 0.0; r.line = 0.0 } else if !r.on && !stunned && ahead.y > r.y && !ahead.curved { r.y = ahead.y; r.vy = std.f32.max(r.vy, 0.0) }
+    if ahead.y > r.y + reach && !ahead.curved { nz = r.z; if thrown && std.f32.abs(r.vz) > 6.0 { r.vz = -r.vz * 0.7; w.say(SLAMMED, i, r, 1.0) } else { r.vz = 0.0 }; r.line = 0.0 } else if !r.on && !stunned && ahead.y > r.y && !ahead.curved { r.y = ahead.y; r.vy = std.f32.max(r.vy, 0.0) }
     for p in w.level.posts { round(p, r.y, mut nx, mut nz) }
     for s in w.level.spinners { round(hub(s), r.y, mut nx, mut nz) }
     r.x = nx
@@ -425,7 +462,7 @@ pub fn World.returned(w: World, r: Racer) -> Racer {
     let x = p.x - dz * across
     let z = p.z + dx * across
     let y = w.floor(x, z).y
-    Racer { x, z, y: (if y > w.level.sea { y } else { w.level.sea + 6.0 }) + 2.5, vx: 0.0, vy: 0.0, vz: 0.0, on: false, sliding: false, hopping: false, down: false, ready: 0.0, spent: false, burst: 0.0, cool: 0.0, keen: 0.0, wary: 0.0, swing: 0.0, cling: 0.0, used: NO_WALL, grace: 0.0, away: 0.0, flung: false, stun: 0.0, out: 0.0, line: 0.0, cast: 0.0, way: 0, gate: 0, stay: 0.0, wait: (w.tick % 53).to_f32() * 0.01, safe: 2.6, leg: r.save, along: w.miles[r.save.to_u64()], best: 0.0, idle: 0.0, face: std.f32.atan2(dx, dz), ..r }
+    Racer { x, z, y: (if y > w.level.sea { y } else { w.level.sea + 6.0 }) + 2.5, vx: 0.0, vy: 0.0, vz: 0.0, on: false, sliding: false, hopping: false, down: false, ready: 0.0, spent: false, burst: 0.0, cool: 0.0, keen: 0.0, wary: 0.0, swing: 0.0, cling: 0.0, used: NO_WALL, grace: 0.0, away: 0.0, flung: false, live: 0.0, queued: 0.0, stop: 0, flying: false, rolling: 0.0, stun: 0.0, out: 0.0, line: 0.0, cast: 0.0, way: 0, gate: 0, stay: 0.0, wait: (w.tick % 53).to_f32() * 0.01, safe: 2.6, leg: r.save, along: w.miles[r.save.to_u64()], best: 0.0, idle: 0.0, face: std.f32.atan2(dx, dz), ..r }
 }
 
 /// Knocks a racer flying, unless they were hit a moment ago. Says whether it landed.
@@ -442,6 +479,10 @@ pub fn World.knock(mut w: World, i: u64, vx: f32, vz: f32, up: f32, stun: f32) -
     r.cling = 0.0
     r.swing = 0.0
     r.keen = 0.0
+    r.live = 0.0
+    r.queued = 0.0
+    r.rolling = 0.0
+    r.flying = false
     r.stun = stun
     r.safe = stun + 0.9
     r.line = 0.0

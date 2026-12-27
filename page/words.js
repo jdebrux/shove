@@ -6,14 +6,14 @@ import { sound } from './sound.js'
 
 const $ = id => document.getElementById(id)
 // `brought` is the kind each racer came with, which is enough to name any piece. `told` stops the same advice coming twice in a race.
-let brought = [], left = 0, told = false
+let brought = [], left = 0, told = false, taught = false
 const the = i => `the ${NAMES[i]}`, The = i => `The ${NAMES[i]}`, thing = i => GEAR[brought[i]].name.toLowerCase()
 
 /** Shows a line of news for a few seconds. `mood` is good, bad or nothing. */
 export function tell(text, mood = '', seconds = 2.6) { $('news').textContent = text; $('news').className = mood; left = text ? seconds : 0 }
 export function fade(dt) { if (left > 0 && (left -= dt) <= 0) tell('') }
 /** Forgets the last race. */
-export function fresh(race) { brought = race.racers.map(r => r.gear[0]); told = false; tell('') }
+export function fresh(race) { brought = race.racers.map(r => r.gear[0]); told = taught = false; tell('') }
 
 export function hear(game, { cue, who, x, z, force }, near) {
   if (cue >= CUE.OPENED && cue <= CUE.FREED) gate(game, cue, who, x, z, near)
@@ -43,7 +43,10 @@ function gate({ race, view, me: ME, playing }, cue, who, x, z, near) {
 
 /** Explains a shut gate, once, to someone standing in front of it. */
 export function advise({ race, view, course }, me) {
-  if (told || left > 0 || me.finish) return
+  if (left > 0 || me.finish) return
+  // Once a race, the first time the player is floored with nothing else to say.
+  if (!taught && me.floored && me.stun > 0) { taught = true; return tell('Press slide as you land to roll out.', '', 3) }
+  if (told) return
   if (view.gates.some((g, i) => { const past = g.past(me); return race.gates[i].now > 0.9 && past < -1 && past > -9 && Math.hypot(me.x - course.level.gates[i].opens.x, me.z - course.level.gates[i].opens.z) < 14 })) { told = true; tell('Stand on the pad to open the gate.', '', 3) }
 }
 

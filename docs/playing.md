@@ -30,14 +30,18 @@ On a touch screen, drag on the left to move and on the right to look. The rest a
 
 ## Fighting
 
-A shove takes a moment to land, so it can be seen coming.
+Press shove and you lunge at whoever is ahead. The lunge turns a little towards them, and a blue ring shows who. Once you have gone you cannot steer until it ends.
 
-- **At a run**, a shove knocks its victim down, halves their speed and shakes gear loose. **From a standstill** it only nudges.
+- **A hit** freezes you both for a moment, then sends them flying. The faster you run, the further they go. You keep your speed with a little on top, and your slide boost is ready again.
+- **A miss** costs you speed, and a moment before you can shove again.
+- A flying body knocks over whoever it meets, and comes back off walls.
+- At a run, a hit also shakes gear loose.
+- **Floored?** Press slide as you land to roll out and carry on. Only your first press counts. It works against racers, not against spinning bars or barrels.
 - **Slide into someone** to trip them.
-- A **fresh slide**, the kind that kicks you forward, also passes under a shove. You get one every 2 seconds.
+- A **fresh slide**, the kind that kicks you forward, also passes under a shove. You get one every 2 seconds, or sooner if you land a hit.
 - **Jump** over a slide. A shove still reaches you in the air.
 
-On island trips a shove works at any speed, and lands at once.
+On island trips there is no lunge: a shove lands at once on whoever is in front.
 
 ## Gear and gates
 

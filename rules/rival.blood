@@ -94,8 +94,9 @@ priv fn World.grudge(w: World, i: u64, r: Racer) -> u64 {
     nobody
 }
 
-/// The share of attacks that a rival of full skill answers.
+/// The share of attacks that a rival of full skill answers, and of hits they roll out of.
 const NERVE: f32 = 0.5
+const DEFT: f32 = 0.35
 
 /// Whether the floor goes on far enough for a slide or a jump that a rival does not need to make.
 priv fn World.room_ahead(w: World, r: Racer, far: f32) -> bool {
@@ -117,7 +118,7 @@ priv fn World.tussle(mut w: World, i: u64, mut r: Racer, mut wish: Wish, early: 
         let far = std.f32.hypot(ox, oz)
         if j == i || o.finish > 0 || far > 5.0 || std.f32.abs(o.y - r.y) > 1.4 { continue }
         let (s, c) = std.f32.sin_cos(o.face)
-        let winding = o.swing > FOLLOW && far < 3.0 && -(ox * s + oz * c) > far * 0.5
+        let winding = (o.swing > FOLLOW || o.live > 0.0) && far < 4.5 && -(ox * s + oz * c) > far * 0.5
         let coming = ducking(o) && -(ox * o.vx + oz * o.vz) > far * std.f32.hypot(o.vx, o.vz) * 0.8
         // One look at each attack, or a chance on every tick would add up to seeing them all.
         if (winding || coming) && r.wary <= 0.0 && r.on {
@@ -128,7 +129,7 @@ priv fn World.tussle(mut w: World, i: u64, mut r: Racer, mut wish: Wish, early: 
             }
         }
         let ahead = ox * fx + oz * fz
-        if shoves && far < 2.0 && ahead > 0.8 { wish.shove = true }
+        if shoves && far < 2.5 && ahead > 0.8 { wish.shove = true }
         // The dice are rolled only with someone to slide at, so that a rival alone runs the same race whatever the rules of fighting.
         let lined_up = !early && r.cool <= 0.0 && fast > 10.0 && r.on && o.on && far > 1.5 && far < 4.5 && ahead > far * 0.9
         if lined_up && w.roll() < 0.01 && w.room_ahead(r, 9.0) { wish.slide = true }
@@ -148,7 +149,8 @@ pub fn World.think(mut w: World, i: u64) {
     let (dx, dz) = w.heading(k.to_u32())
     // In their own lane a runner can wait at the inside of a sharp corner for ever, or circle it at full speed.
     let lost = w.long() && r.on && r.idle > 1.5
-    let across = if lost { 0.0 } else { r.lane * (a.wide + (b.wide - a.wide) * t) }
+    // Nor MUST a lane that keeps missing the same jump keep them there for ever.
+    let across = if lost || r.falls > 5 { 0.0 } else { r.lane * (a.wide + (b.wide - a.wide) * t) }
     let tx = a.x + (b.x - a.x) * t - dz * across
     let tz = a.z + (b.z - a.z) * t + dx * across
     let stop = r.along >= w.miles[last] - 1.0
@@ -270,6 +272,10 @@ pub fn World.think(mut w: World, i: u64) {
     if r.wait > 0.0 { wish = Wish {} } else { wish = w.lean_on_belt(r, wish) }
     // Every jump is judged a little differently.
     if wish.jump { r.miss = (w.roll() - 0.5) * 4.0 * (1.15 - r.skill) * (1.0 - care * 5.0) }
+    // Floored, they try to roll out of it now and then. Like anyone, they get one press.
+    if r.flying && r.on && r.stun > 0.0 && !r.tapped && r.landed < DT * 1.5 {
+        if w.roll() < DEFT * r.skill { wish.slide = true } else { r.tapped = true }
+    }
     r.wish = wish
     w.racers[i] = r
 }

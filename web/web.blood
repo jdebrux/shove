@@ -60,6 +60,14 @@ pub fn race_floor(handle: u64, x: f32, z: f32) -> f32 {
     if w.gate_top(x, z) > w.level.ground(x, z).y { std.f32.max(w.level.ground(x, z).y, w.level.tops(x, z)) } else { w.floor(x, z).y }
 }
 
+/// Who a racer would go for if they shoved now, or -1.
+@export("race_mark")
+pub fn race_mark(handle: u64, who: u32) -> i32 {
+    let .Some(w) = std.hot.try_box_take<rules.World>(handle) else { return -1 }
+    defer { std.hot.box_put<rules.World>(handle, move w) }
+    w.mark(who.to_u64())
+}
+
 /// Writes how far out of the ground each popper is, from 0 to 1, and returns how many there are.
 @export("race_pops")
 pub fn race_pops(handle: u64, mut out: [f32]) -> u32 {
@@ -118,7 +126,7 @@ pub fn race_read(handle: u64, mut out: [f32]) -> u32 {
         for v in [rope, x, y, z] { put(mut out, mut at, v) }
         // Which side of them a wall they are running is on, or 0.
         let wall = if r.cling > 0.0 { let (s, c) = std.f32.sin_cos(r.face); -std.f32.signum(r.nx * c - r.nz * s) } else { 0.0 }
-        for v in [flag(r.sliding), wall] { put(mut out, mut at, v) }
+        for v in [flag(r.sliding), wall, r.stop.to_f32(), r.live, r.rolling, flag(r.flying)] { put(mut out, mut at, v) }
     }
     for v in w.raft_d { put(mut out, mut at, v) }
     for v in w.spin { put(mut out, mut at, v) }

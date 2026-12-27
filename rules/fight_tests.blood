@@ -1,14 +1,17 @@
 namespace rules
 
 const OPEN_FLOOR: str = "{\"name\":\"Floor\",\"sea\":-5,\"finish\":1,\"blocks\":[{\"x0\":-20,\"x1\":20,\"z0\":-200,\"z1\":20,\"y\":0}],\"ramps\":[],\"curves\":[],\"rails\":[],\"posts\":[],\"rafts\":[],\"spinners\":[],\"rollers\":[],\"route\":[{\"x\":0,\"z\":0,\"wide\":1,\"save\":true},{\"x\":0,\"z\":-180,\"wide\":1,\"save\":false}]}"
+const WALLED: str = "{\"name\":\"Walled\",\"sea\":-5,\"finish\":1,\"blocks\":[{\"x0\":-20,\"x1\":20,\"z0\":-200,\"z1\":20,\"y\":0},{\"x0\":-20,\"x1\":20,\"z0\":-7.5,\"z1\":-6,\"y\":3}],\"ramps\":[],\"curves\":[],\"rails\":[],\"posts\":[],\"rafts\":[],\"spinners\":[],\"rollers\":[],\"route\":[{\"x\":0,\"z\":0,\"wide\":1,\"save\":true},{\"x\":0,\"z\":-180,\"wide\":1,\"save\":false}]}"
 
-/// Three people on open ground, with the countdown over.
-priv fn open_ground() -> World fails { BadLevel } {
-    let w = World.new(Level.load([OPEN_FLOOR.byte(i) for i in 0..OPEN_FLOOR.len()])?, 1, 3, 3)
+/// Three people on the floor given, with the countdown over.
+priv fn floor_of(text: str) -> World fails { BadLevel } {
+    let w = World.new(Level.load([text.byte(i) for i in 0..text.len()])?, 1, 3, 3)
     for _ in 0..COUNTDOWN { w.step() }
     line_up(mut w, 2, 15.0, 10.0, 0.0)
     move w
 }
+
+priv fn open_ground() -> World fails { BadLevel } { floor_of(OPEN_FLOOR)? }
 
 /// Puts someone on a spot, facing down the floor and already going at `speed`.
 priv fn line_up(mut w: World, i: u64, x: f32, z: f32, speed: f32) {
@@ -26,60 +29,113 @@ priv fn rang(w: World, cue: u32, who: u32) -> bool {
     false
 }
 
-/// Everyone who is running keeps running, and the first tick presses what is asked. Says which of these cues racer 1 got.
-priv fn spar(mut w: World, ticks: u32, runs: bool, shoves: bool, slides_from: u32) -> (bool, bool) {
-    let knocked = false
-    let bumped = false
-    for t in 0..ticks {
+/// Racer 0 presses shove once, and whoever `runs` holds forward. Returns the tick that cue came for that racer, or 0.
+priv fn shoving(mut w: World, ticks: u32, runs: bool, cue: u32, who: u32) -> u32 {
+    for t in 1..=ticks {
         let z: f32 = if runs { -1.0 } else { 0.0 }
-        w.racers[0].wish = Wish { z, shove: shoves && t == 0 }
-        w.racers[1].wish = Wish { z, slide: t >= slides_from }
+        w.racers[0].wish = Wish { z, shove: t == 1 }
         w.step()
-        knocked = knocked || rang(w, KNOCKED, 1)
-        bumped = bumped || rang(w, BUMPED, 1)
+        if rang(w, cue, who) { return t }
     }
-    (knocked, bumped)
+    0
 }
 
-test "a shove takes a moment to land" {
+priv fn going(r: Racer) -> f32 { std.f32.hypot(r.vx, r.vz) }
+
+test "a shove winds up before it lunges" {
     let w = open_ground()?
     line_up(mut w, 0, 0.0, 0.0, 0.0)
-    line_up(mut w, 1, 0.0, -1.5, 0.0)
+    line_up(mut w, 1, 0.0, -2.5, 0.0)
     w.racers[0].wish.shove = true
     w.step()
-    assert rang(w, SWUNG, 0) && !rang(w, BUMPED, 1) && w.racers[0].swing > FOLLOW
-    let ticks: u32 = 1
-    while !rang(w, BUMPED, 1) && ticks < 30 { w.step(); ticks += 1 }
-    assert ticks >= 11 && ticks <= 15
+    assert rang(w, SWUNG, 0) && w.racers[0].swing > FOLLOW && w.racers[0].live == 0.0
+    let hit = shoving(mut w, 30, false, HIT, 1)
+    assert hit >= 6 && hit <= 16
 }
 
-test "a standing shove only nudges" {
+test "pressing again during the wind-up MUST NOT put the lunge off" {
     let w = open_ground()?
     line_up(mut w, 0, 0.0, 0.0, 0.0)
-    line_up(mut w, 1, 0.0, -1.5, 0.0)
-    let (knocked, bumped) = spar(mut w, 45, false, true, 999)
-    assert bumped && !knocked && w.racers[0].shoves == 0
-    assert w.racers[1].holds(Gear.Plank) < 2 && w.racers[1].safe == 0.0
-    assert w.racers[1].z < -1.6 && w.racers[1].z > -3.0
+    line_up(mut w, 1, 0.0, -2.5, 0.0)
+    let lunged: u32 = 0
+    for t in 0..20u32 {
+        w.racers[0].wish = Wish { shove: t < 5 }
+        w.step()
+        if lunged == 0 && w.racers[0].live > 0.0 { lunged = t }
+    }
+    assert lunged == 5
 }
 
-test "a shove at a run knocks someone down, slows them and shakes their gear loose" {
+test "a standing shove floors whoever it reaches, and leaves their gear" {
+    let w = open_ground()?
+    line_up(mut w, 0, 0.0, 0.0, 0.0)
+    line_up(mut w, 1, 0.0, -2.5, 0.0)
+    assert shoving(mut w, 30, false, KNOCKED, 1) > 0
+    let r = w.racers[1]
+    assert r.stun > 1.1 && r.lost == 0 && w.racers[0].shoves == 1
+}
+
+test "a shove at a run shakes gear loose, and pays a little speed on top of your own" {
     let w = open_ground()?
     line_up(mut w, 0, 0.0, 0.0, TOP_SPEED)
-    line_up(mut w, 1, 0.0, -1.5, TOP_SPEED)
-    let (knocked, _) = spar(mut w, 14, true, true, 999)
-    let r = w.racers[1]
-    assert knocked && w.racers[0].shoves == 1 && r.lost == 1 && r.stun > 0.0
-    assert std.f32.hypot(r.vx, r.vz) < TOP_SPEED * 0.6
+    line_up(mut w, 1, 0.0, -5.0, 0.0)
+    assert shoving(mut w, 30, true, HIT, 1) > 0
+    assert w.racers[1].lost == 1
+    let fast = going(w.racers[0])
+    assert fast > TOP_SPEED + 1.0 && fast < TOP_SPEED + 2.0
+}
+
+test "a hit holds both still for a moment, then throws" {
+    let w = open_ground()?
+    line_up(mut w, 0, 0.0, 0.0, 0.0)
+    line_up(mut w, 1, 0.0, -2.5, 0.0)
+    assert shoving(mut w, 30, false, HIT, 1) > 0
+    let held = w.racers[1].stop
+    let a = w.racers[0].z
+    let b = w.racers[1].z
+    assert held >= 3 && w.racers[0].stop == held
+    for _ in 0..held { w.step(); assert w.racers[0].z == a && w.racers[1].z == b }
+    w.step()
+    assert w.racers[1].z < b - 0.1
+}
+
+test "a lunge turns a little towards someone off to one side" {
+    let w = open_ground()?
+    line_up(mut w, 0, 0.0, 0.0, 0.0)
+    line_up(mut w, 1, 1.9, -2.6, 0.0)
+    assert w.mark(0) == 1
+    assert shoving(mut w, 30, false, HIT, 1) > 0
+    assert w.racers[0].x > 0.3
+}
+
+test "a lunge that meets nobody costs speed and a wait" {
+    let w = open_ground()?
+    line_up(mut w, 0, 0.0, 0.0, TOP_SPEED)
+    line_up(mut w, 1, 15.0, -40.0, 0.0)
+    assert shoving(mut w, 40, true, MISSED, 0) > 0
+    assert going(w.racers[0]) < TOP_SPEED * 0.85 && w.racers[0].rest > 0.6
+}
+
+test "a shove pressed a moment too soon still comes" {
+    let w = open_ground()?
+    line_up(mut w, 0, 0.0, 0.0, 0.0)
+    w.racers[0].rest = 0.1
+    assert shoving(mut w, 15, false, SWUNG, 0) > 3
 }
 
 test "a fresh slide ducks a shove, and any other slide does not" {
     for tired in [false, true] {
         let w = open_ground()?
         line_up(mut w, 0, 0.0, 0.0, TOP_SPEED)
-        line_up(mut w, 1, 0.0, -1.5, TOP_SPEED)
+        line_up(mut w, 1, 0.0, -2.5, TOP_SPEED)
         if tired { w.racers[1].cool = 2.0 }
-        let (knocked, _) = spar(mut w, 14, true, true, 6)
+        let knocked = false
+        for t in 0..20u32 {
+            w.racers[0].wish = Wish { z: -1.0, shove: t == 0 }
+            w.racers[1].wish = Wish { z: -1.0, slide: t >= 2 }
+            w.step()
+            knocked = knocked || rang(w, KNOCKED, 1)
+        }
         assert knocked == tired
     }
 }
@@ -105,16 +161,16 @@ test "a slide trips a runner, unless they jump it or the slide is not a fresh on
     }
 }
 
-test "being knocked down takes a swing away, and nobody swings from a slide" {
+test "being knocked down takes a shove away, and nobody shoves from a slide" {
     let w = open_ground()?
     line_up(mut w, 0, 0.0, 0.0, 0.0)
-    line_up(mut w, 1, 0.0, -1.5, 0.0)
+    line_up(mut w, 1, 0.0, -2.5, 0.0)
     w.racers[1].face = 0.0
     w.racers[1].wish.shove = true
     w.step()
     assert w.racers[1].swing > FOLLOW
     assert w.knock(1, 0.0, 0.0, 1.0, 0.3)
-    for _ in 0..30 { w.step(); assert !rang(w, BUMPED, 0) && !rang(w, KNOCKED, 0) }
+    for _ in 0..30 { w.step(); assert !rang(w, HIT, 0) }
 
     line_up(mut w, 0, 0.0, 0.0, TOP_SPEED)
     w.racers[0].wish = Wish { z: -1.0, slide: true }
@@ -124,21 +180,93 @@ test "being knocked down takes a swing away, and nobody swings from a slide" {
     assert !rang(w, SWUNG, 0)
 }
 
+test "slide on landing rolls out of a hit, and a press made early spends the only try" {
+    for early in [false, true] {
+        let w = open_ground()?
+        line_up(mut w, 1, 0.0, -1.0, 0.0)
+        w.topple(0, 1, 0.0, 0.0, 0.0, -1.0, 12.0, false)
+        let rolled = false
+        for t in 0..80u32 {
+            let landing = !w.racers[1].on && w.racers[1].vy < -3.0
+            w.racers[1].wish = Wish { slide: landing || (early && t >= 6 && t < 9) }
+            w.step()
+            rolled = rolled || rang(w, ROLLED, 1)
+        }
+        assert rolled == !early
+    }
+}
+
+test "someone floored comes to rest before getting up" {
+    let w = open_ground()?
+    line_up(mut w, 1, 0.0, -1.0, 0.0)
+    w.topple(0, 1, 0.0, 0.0, 0.0, -1.0, 16.0, false)
+    for _ in 0..65 { w.step() }
+    assert w.racers[1].stun > 0.0 && going(w.racers[1]) < 0.5
+}
+
+test "a flying body knocks over the next, and the shover gets both" {
+    let w = open_ground()?
+    line_up(mut w, 0, 0.0, 2.0, 0.0)
+    line_up(mut w, 1, 0.0, -1.0, 0.0)
+    line_up(mut w, 2, 0.0, -4.0, 0.0)
+    w.topple(0, 1, 0.0, 0.0, 0.0, -1.0, 12.0, false)
+    let bowled = false
+    for _ in 0..40 {
+        w.step()
+        bowled = bowled || rang(w, BOWLED, 2)
+    }
+    assert bowled && w.racers[0].shoves == 2
+}
+
+test "a thrown racer comes off a wall" {
+    let w = floor_of(WALLED)?
+    line_up(mut w, 1, 0.0, -3.0, 0.0)
+    w.topple(0, 1, 0.0, 0.0, 0.0, -1.0, 14.0, false)
+    let slammed = false
+    for _ in 0..30 {
+        w.step()
+        slammed = slammed || rang(w, SLAMMED, 1)
+    }
+    assert slammed && w.racers[1].z > -6.0
+}
+
+test "on an island a shove lands at once, with no lunge" {
+    let w = open_ground()?
+    w.roam = true
+    line_up(mut w, 0, 0.0, 0.0, 0.0)
+    line_up(mut w, 1, 0.0, -1.5, 0.0)
+    assert shoving(mut w, 5, false, KNOCKED, 1) == 1
+    assert w.racers[0].live == 0.0 && w.racers[0].stop == 0 && w.racers[1].stun < 1.0
+}
+
+/// A person at racer 0 and a rival at racer 1, running, with the opening calm over.
+priv fn with_rival(seed: u32) -> World fails { BadLevel } {
+    let w = World.new(Level.load([OPEN_FLOOR.byte(i) for i in 0..OPEN_FLOOR.len()])?, seed, 1, 2)
+    for _ in 0..COUNTDOWN + 60 { w.step() }
+    line_up(mut w, 0, 0.0, -40.0, TOP_SPEED)
+    line_up(mut w, 1, 0.0, -42.5, TOP_SPEED)
+    w.racers[1].safe = 0.0
+    move w
+}
+
 test "rivals see some attacks coming, but not all of them" {
     let ducked: u32 = 0
     for seed in 1u32..=40 {
-        let w = World.new(Level.load([OPEN_FLOOR.byte(i) for i in 0..OPEN_FLOOR.len()])?, seed, 1, 2)
-        for _ in 0..COUNTDOWN + 60 { w.step() }
-        line_up(mut w, 0, 0.0, -40.0, TOP_SPEED)
-        line_up(mut w, 1, 0.0, -41.5, TOP_SPEED)
-        w.racers[1].safe = 0.0
-        let knocked = false
-        for t in 0..14 {
-            w.racers[0].wish = Wish { z: -1.0, shove: t == 0 }
-            w.step()
-            knocked = knocked || rang(w, KNOCKED, 1)
-        }
-        if !knocked { ducked += 1 }
+        let w = with_rival(seed)?
+        if shoving(mut w, 24, true, KNOCKED, 1) == 0 { ducked += 1 }
     }
     assert ducked > 4 && ducked < 32
+}
+
+test "rivals roll out of some hits, but not all of them" {
+    let rolled: u32 = 0
+    for seed in 1u32..=40 {
+        let w = with_rival(seed)?
+        w.topple(0, 1, 0.0, -40.0, 0.0, -1.0, 12.0, false)
+        for _ in 0..60 {
+            w.step()
+            if rang(w, ROLLED, 1) { rolled += 1; break }
+        }
+    }
+    assert rolled > 4 && rolled < 32
 }

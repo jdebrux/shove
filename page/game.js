@@ -8,6 +8,7 @@ import { Screen } from './draw.js'
 import { Controls } from './controls.js'
 import { sound } from './sound.js'
 import { buildCast } from './cast.js'
+import { buildHits } from './hits.js'
 import { buildGear, GEAR } from './gear.js'
 import { M, kit } from './kit.js'
 import { buildWorld, PLACES } from './world.js'
@@ -22,7 +23,7 @@ export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const phone = matchMedia('(pointer: coarse)').matches, detail = phone ? 0.7 : 1
 
 const screen = new Screen($('view')), chase = new Chase(), film = new Film(), poses = Array.from({ length: RACERS }, (_, n) => new Pose(n))
-const cast = buildCast(detail), gear = buildGear(detail, cast); screen.scene.add(cast.root, gear.root)
+const cast = buildCast(detail), gear = buildGear(detail, cast), hits = buildHits(screen.scene); screen.scene.add(cast.root, gear.root)
 let bank = 0, last = 0, drawn = 0
 
 /** The one shared state. Modes read it, and change it only through its functions. page/menu.js adds a few more. */
@@ -87,7 +88,7 @@ const above = new T.PerspectiveCamera(40, 1, 1, 3000)
 function photo(canvas, { level }, id, as = {}) {
   const { place, scheme } = known({ place: level.place, scheme: level.colours, ...as }), view = world(id, level, place), all = [...level.blocks, ...level.rafts.map(r => ({ x0: r.x - r.half_x, x1: r.x + r.half_x, z0: r.z - r.half_z, z1: r.z + r.half_z }))]
   const least = k => Math.min(...all.map(b => b[k])), most = k => Math.max(...all.map(b => b[k])), x = (least('x0') + most('x1')) / 2, z = (least('z0') + most('z1')) / 2, far = Math.hypot(most('x1') - least('x0'), most('z1') - least('z0')) / 2 / Math.tan(20 * Math.PI / 180) * 0.8
-  const hidden = [cast.root, gear.root, dust[0].parent].map(o => [o, o.visible]); hidden.forEach(([o]) => { o.visible = false }); paint(scheme, view.space); U.uHazeK.value = 0
+  const hidden = [cast.root, gear.root, hits.root, dust[0].parent].map(o => [o, o.visible]); hidden.forEach(([o]) => { o.visible = false }); paint(scheme, view.space); U.uHazeK.value = 0
   const { width, height } = screen.gl.domElement, side = Math.min(width, height); above.aspect = width / height; above.fov = 2 * Math.atan(Math.tan(20 * Math.PI / 180) * height / side) * 180 / Math.PI; above.position.set(x + far * 0.42, far * 0.62, z + far * 0.66); above.lookAt(x, 0, z); above.updateProjectionMatrix()
   screen.draw(above, x, z, null, 0); canvas.width = canvas.height = Math.min(640, side); canvas.getContext('2d').drawImage(screen.gl.domElement, (width - side) / 2, (height - side) / 2, side, side, 0, 0, canvas.width, canvas.height)
   hidden.forEach(([o, was]) => { o.visible = was }); if (view !== game.view) { view.root.visible = false; game.view.root.visible = true } paint(pick.scheme, game.view.space)
@@ -115,7 +116,16 @@ function hear(event) {
   if (cue === CUE.LANDED) { poses[who].squash = force; if (force > 0.4) { puff(x, y + 0.1, z, 4, 1.8, 0.8); if (mine) sound.play('land') } }
   if (cue === CUE.SPLASHED) { puff(x, game.course.level.sea - 0.2, z, 9, 6, 1.6); if (near) sound.play(game.view.fall.sound) }
   if (cue === CUE.KNOCKED) { puff(x, y + 1, z, 5, 3, 0.8); if (near) sound.play('hit') }
-  if (cue === CUE.BUMPED) { puff(x, y + 1, z, 2, 1.2, 0.5); if (near) sound.play('bump') }
+  if (cue === CUE.HIT) {
+    // The camera kicks hard for a hit the player is in, and only a little for one they see.
+    const close = game.playing ? Math.min(1, Math.max(0, 1 - (Math.hypot(x - me.x, z - me.z) - 3) / 16)) * (mine || me.stop > 0 ? 1 : 0.25) : 0
+    hits.flash(x, y + 1, z, 1 + force); puff(x, y + 1, z, 4 + Math.round(4 * force), 4 + 4 * force, 0.6); chase.jolt((0.3 + 0.35 * force) * close, (0.5 + 0.5 * force) * close)
+    if (near) sound.thud(force)
+  }
+  if (cue === CUE.BOWLED) { hits.flash(x, y + 1, z, 1.6); if (near) sound.play('bolt') }
+  if (cue === CUE.SLAMMED) { hits.flash(x, y + 1, z, 2); puff(x, y + 1, z, 6, 5, 0.7); if (near) sound.thud(1) }
+  if (cue === CUE.MISSED && mine) sound.play('nope')
+  if (cue === CUE.ROLLED) { puff(x, y + 0.2, z, 5, 3, 0.6); if (mine) sound.play('lay') }
   // A shove close by is heard as it starts, which is the warning to slide under it.
   if (cue === CUE.SWUNG && (mine || game.playing && Math.hypot(x - me.x, z - me.z) < 4)) sound.play('swing')
   if (cue === CUE.SLID) { puff(x, y + 0.1, z, 3, 1.6, 0.6); if (mine) sound.play('swing') }
@@ -181,9 +191,11 @@ function draw(t) {
   // Only the next corner has its arrow, because several at once point every way.
   const next = view.arrows.find(g => g.userData.mile > race.racers[ME].along - 3); view.arrows.forEach(g => g.visible = g === next)
   view.gates.forEach((g, i) => g.draw(race.gates[i], race, poses, running ? ME : null, chase.lens, game.time, t))
+  const aim = running ? race.mark(ME) : -1
+  hits.frame(game.time, chase.lens, aim >= 0 ? poses[aim].at : null)
   poses.forEach((p, i) => {
     const g = cast.racers[i]; if (!race.racers[i]) { g.visible = false; return }
-    p.apply(g, !chase.set.swing)
+    p.apply(g, !chase.set.swing); hits.body(g, p, race.racers[i], i, game.time)
     // A rival right in front of the camera would hide everything else.
     if (i !== ME && g.position.distanceTo(chase.lens.position) < 2.4) g.visible = false
   })
@@ -219,9 +231,11 @@ function frame(now) {
     // A race behind the menu that is over, or stuck, starts again.
     if (game.backdrop && (game.race.racers.every(r => r.finish) || game.race.clock > 240)) menu()
     const { race } = game, t = bank / TICK, me = race.racers[game.me]
-    race.racers.forEach((r, i) => poses[i].advance(r, t, passed, game.time))
+    // Anyone frozen by a hit holds the pose they were in.
+    race.racers.forEach((r, i) => { if (!r.stop) poses[i].advance(r, t, passed, game.time) })
     words.fade(passed); movePuffs(passed)
-    if (game.backdrop) film.follow(chase.lens, race, poses, game.course.level, passed); else chase.follow(me, poses[game.me], race, passed)
+    if (game.backdrop) film.follow(chase.lens, race, poses, game.course.level, passed)
+    else { chase.follow(me, poses[game.me], race, me.stop ? 0 : passed); chase.shake(game.time, passed) }
     if (game.playing) { banner(me); words.advise(game, me) }
   } else if (!$('menu').hidden) chase.follow(game.race.racers[game.me], poses[game.me], game.race, passed) // Camera settings show at once, even while paused.
   draw(bank / TICK)
