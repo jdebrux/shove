@@ -24,6 +24,8 @@ You are at full speed within a few steps, and go where you point.
 
 The line up the side of the screen shows how far everyone has got. A thick yellow ring marks whoever has your gear.
 
+The camera turns only for you. Run forward and to one side and it comes round behind you, or run straight to one side and it stays put. Drag, or use the right stick, to turn it yourself.
+
 On a touch screen, drag on the left to move and on the right to look. The rest are buttons.
 
 Everyone brings one piece of gear and has room for one more. A shove knocks the newest piece loose, and whoever reaches it keeps it. Gear that sinks or lies too long goes back to whoever brought it.

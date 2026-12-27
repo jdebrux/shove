@@ -145,7 +145,7 @@ function end(title, text, { again = 'Race again', change = 'Change course' } = {
 }
 
 const controls = game.controls = new Controls($('view'), {
-  stick: $('stick'), buttons: { jump: $('t-jump'), shove: $('t-shove'), slide: $('t-slide'), left: $('g-left'), right: $('g-right') }, playing: () => game.playing && $('menu').hidden && !$('paused').open, look: d => chase.spin += d,
+  stick: $('stick'), buttons: { jump: $('t-jump'), shove: $('t-shove'), slide: $('t-slide'), left: $('g-left'), right: $('g-right') }, playing: () => game.playing && $('menu').hidden && !$('paused').open, look: d => chase.turn(d),
   key(code) {
     if (game.mode.key?.(code)) return true
     if (document.querySelector('dialog[open]:not(#paused)')) return false
@@ -191,11 +191,8 @@ function draw(t) {
   gear.draw(race, poses, chase.lens, hint, ME, game.time, t); if (hint) words.showGear(race.racers[ME], hint, ME)
   race.draw?.(t)
   if (playing) game.mode.draw?.(t)
-  screen.draw(chase.lens, focus.x + Math.sin(chase.yaw) * far, focus.z + Math.cos(chase.yaw) * far, playing && at, game.time)
+  screen.draw(chase.lens, focus.x + Math.sin(chase.heading) * far, focus.z + Math.cos(chase.heading) * far, playing && at, game.time)
 }
-
-/** The way round for the camera. Islands have none. */
-const round = () => game.race.island ? null : game.course.level.route
 
 function banner(me) {
   const { race } = game, holding = race.gates.find(g => g.holder === game.me)
@@ -222,9 +219,9 @@ function frame(now) {
     const { race } = game, t = bank / TICK, me = race.racers[game.me]
     race.racers.forEach((r, i) => poses[i].advance(r, t, passed, game.time))
     words.fade(passed); movePuffs(passed)
-    if (game.backdrop) film.follow(chase.lens, race, poses, game.course.level, passed); else chase.follow(me, poses[game.me], race, passed, controls.drag, round())
+    if (game.backdrop) film.follow(chase.lens, race, poses, game.course.level, passed); else chase.follow(me, poses[game.me], race, passed)
     if (game.playing) { banner(me); words.advise(game, me) }
-  } else if (!$('menu').hidden) chase.follow(game.race.racers[game.me], poses[game.me], game.race, passed, null, round()) // Camera settings show at once, even while paused.
+  } else if (!$('menu').hidden) chase.follow(game.race.racers[game.me], poses[game.me], game.race, passed) // Camera settings show at once, even while paused.
   draw(bank / TICK)
 }
 export function run() { requestAnimationFrame(t => { last = t; frame(t); document.body.classList.add('live'); $('load').remove(); $('modes').inert = false }) }
