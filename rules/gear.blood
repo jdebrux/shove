@@ -240,7 +240,8 @@ pub fn World.reel(w: World, r: Racer, let_go: bool) -> Racer {
         me.tired = 0.25
         me.vx = (if flat > 2.0 { r.vx / flat } else { fx }) * 7.0
         me.vz = (if flat > 2.0 { r.vz / flat } else { fz }) * 7.0
-        me.vy = 6.5
+        me.vy = 7.5
+        me.hopping = false
     } else {
         me.vx = dx / far * ROPE_SPEED
         me.vy = dy / far * ROPE_SPEED

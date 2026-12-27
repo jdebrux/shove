@@ -4,17 +4,13 @@ pub const TICKS: u32 = 60
 pub const DT: f32 = 0.016666668
 pub const COUNTDOWN: u32 = 180
 
+/// The pull of a slope, and on loose things. Racers in the air feel `WEIGHT`, which is more.
 const GRAVITY: f32 = 24.0
-/// Falling is quicker than rising, so jumps feel snappy.
-const FALL: f32 = 32.4
-const TOP_SPEED: f32 = 9.2
-const PUSH_OFF: f32 = 40.0
-const GRIP: f32 = 34.0
-const JUMP: f32 = 9.0
 /// How far a racer's middle stays from anything solid.
 const BODY: f32 = 0.35
-/// How high a ledge can be walked onto.
+/// How high a ledge can be walked onto, and how high one is still caught from the air.
 const STEP: f32 = 0.5
+const LIFT: f32 = 0.9
 
 /// Something worth a sound or a puff of dust.
 @derive(Copy)
@@ -27,6 +23,7 @@ pub const KNOCKED: u32 = 4
 pub const SWUNG: u32 = 5
 pub const SAVED: u32 = 6
 pub const FINISHED: u32 = 7
+pub const SLID: u32 = 20
 
 /// What a racer wants to do. People, rivals and the network all fill in the same thing.
 @derive(Copy)
@@ -37,6 +34,8 @@ pub struct Wish {
     pub back: bool = false
     /// Use the gear in each slot.
     pub left: bool = false, pub right: bool = false
+    /// Held down, not pressed: slide, and whether jump has been let go, which cuts a rise short.
+    pub slide: bool = false, pub short: bool = false
 }
 
 @derive(Copy)
@@ -70,6 +69,18 @@ pub struct Racer {
     pub way: u32 = 0, pub step: u32 = 0, pub tried: u32 = 0
     /// The gates they have made up their mind about, in front and behind, counting from 1. Then whether to lean a plank on it, and seconds left to hold it.
     pub gate: u32 = 0, pub spite: u32 = 0, pub lean: bool = false, pub stay: f32 = 0.0
+    /// In a slide, and rising from a jump.
+    pub sliding: bool = false, pub hopping: bool = false
+    /// Slide was down last tick, how long ago it was pressed counting down, how old this slide is, and whether it ran out.
+    pub down: bool = false, pub ready: f32 = 0.0, pub age: f32 = 0.0, pub spent: bool = false
+    /// How much of a slide's boost is still to wear off, and seconds until the next one.
+    pub burst: f32 = 0.0, pub cool: f32 = 0.0
+    /// Seconds left on a wall, 0 when off one, and the way out from it.
+    pub cling: f32 = 0.0, pub nx: f32 = 0.0, pub nz: f32 = 0.0
+    /// The wall last run. It MUST NOT be caught again before landing, or one wall could be climbed.
+    pub used: u32 = NO_WALL
+    /// Time left to kick off a wall just left, time before steering works again after a kick, and whether they are in one.
+    pub grace: f32 = 0.0, pub away: f32 = 0.0, pub flung: bool = false
 }
 
 pub struct World {
@@ -200,7 +211,7 @@ pub fn World.roller_at(w: World, i: u64) -> (f32, f32) {
 }
 
 /// What would stop a racer walking into a spot.
-priv fn World.wall(w: World, x: f32, z: f32) -> Floor {
+fn World.wall(w: World, x: f32, z: f32) -> Floor {
     let f = w.level.ground(x, z)
     for i in 0..w.level.rafts.len() {
         let r = w.level.rafts[i]
@@ -223,7 +234,7 @@ pub fn World.floor(w: World, x: f32, z: f32) -> Floor {
 }
 
 /// How fast the raft or belt under a racer is carrying them.
-priv fn World.ride(w: World, r: Racer) -> (f32, f32) {
+fn World.ride(w: World, r: Racer) -> (f32, f32) {
     let f = w.floor(r.x, r.z)
     if f.raft == NO_RAFT { return w.level.carry(r.x, r.y, r.z) }
     if r.y >= f.y + 0.4 { return (0.0, 0.0) }
@@ -306,57 +317,25 @@ priv fn World.act(mut w: World, i: u64) {
     // Holding a rope to someone else means standing still.
     if r.cast > 0.0 { wish.x = 0.0; wish.z = 0.0 }
 
-    // Steer towards the wished speed.
     r.wish.jump = false
     r.wish.shove = false
     r.wish.back = false
     if wish.back && r.stun <= 0.0 && r.finish == 0 { w.racers[i] = w.returned(r); return }
-    let much = std.f32.min(1.0, std.f32.hypot(wish.x, wish.z))
-    let control: f32 = if r.stun > 0.0 { 0.04 } else if r.on { 1.0 } else { 0.42 }
-    let ax = wish.x * TOP_SPEED * r.boost - r.vx
-    let az = wish.z * TOP_SPEED * r.boost - r.vz
-    let need = std.f32.hypot(ax, az)
-    let can = (if much > 0.05 { PUSH_OFF } else if r.on { GRIP } else { 1.0 }) * control * DT
-    if need > 0.0 && !reeling {
-        let k = std.f32.min(1.0, can / need)
-        r.vx += ax * k
-        r.vz += az * k
-    }
-    if r.on {
-        let e: f32 = 0.15
-        let here = w.floor(r.x, r.z)
-        let sx = (w.floor(r.x + e, r.z).y - w.floor(r.x - e, r.z).y) / (2.0 * e)
-        let sz = (w.floor(r.x, r.z + e).y - w.floor(r.x, r.z - e).y) / (2.0 * e)
-        let k = GRAVITY * (if here.curved { 0.8 } else { 0.25 }) * DT
-        if std.f32.abs(sx) < 3.0 { r.vx -= sx * k }
-        if std.f32.abs(sz) < 3.0 { r.vz -= sz * k }
-    }
-
-    // A jump pressed just before landing, or just after an edge, still counts.
-    if wish.jump { r.early = 0.13 }
-    if r.early > 0.0 && r.stun <= 0.0 && (r.on || r.late > 0.0) {
-        r.vy = std.f32.min(13.0, std.f32.max(r.vy, 0.0) + JUMP)
-        if r.on {
-            let (rx, rz) = w.ride(r)
-            r.vx += rx
-            r.vz += rz
-        }
-        r.on = false
-        r.early = 0.0
-        r.late = 0.0
-        w.say(JUMPED, i, r, 1.0)
-    }
+    w.stride(i, mut r, wish, reeling)
     if wish.shove && r.rest <= 0.0 && r.stun <= 0.0 { r = w.shove(i, r) }
 
     // Move, one direction at a time so racers slide along walls.
+    let stunned = r.stun > 0.0
+    let reach = if r.on || stunned { STEP } else { LIFT }
+    w.miss(mut r, reach)
     let nx = r.x + r.vx * DT
     let nz = r.z + r.vz * DT
     for f in w.level.rails { fence(f, mut r, mut nx, mut nz) }
     for c in w.level.curves { fence(lip(c), mut r, mut nx, mut nz) }
     let side = w.wall(nx + std.f32.signum(r.vx) * BODY, r.z)
-    if side.y > r.y + STEP && !side.curved { nx = r.x; r.vx = 0.0; r.line = 0.0 }
+    if side.y > r.y + reach && !side.curved { nx = r.x; r.vx = 0.0; r.line = 0.0 } else if !r.on && !stunned && side.y > r.y && !side.curved { r.y = side.y; r.vy = std.f32.max(r.vy, 0.0) }
     let ahead = w.wall(nx, nz + std.f32.signum(r.vz) * BODY)
-    if ahead.y > r.y + STEP && !ahead.curved { nz = r.z; r.vz = 0.0; r.line = 0.0 }
+    if ahead.y > r.y + reach && !ahead.curved { nz = r.z; r.vz = 0.0; r.line = 0.0 } else if !r.on && !stunned && ahead.y > r.y && !ahead.curved { r.y = ahead.y; r.vy = std.f32.max(r.vy, 0.0) }
     for p in w.level.posts { round(p, r.y, mut nx, mut nz) }
     for s in w.level.spinners { round(hub(s), r.y, mut nx, mut nz) }
     r.x = nx
@@ -367,7 +346,8 @@ priv fn World.act(mut w: World, i: u64) {
         r.x += rx * DT
         r.z += rz * DT
         let up = floor.y - r.y
-        if up < -0.35 {
+        let slack = std.f32.max(0.35, std.f32.hypot(r.vx, r.vz) * DT * 1.5)
+        if up < -slack {
             r.on = false
             r.late = 0.1
             r.vx += rx
@@ -376,20 +356,20 @@ priv fn World.act(mut w: World, i: u64) {
         } else {
             r.y = floor.y
             r.ground = floor.y
-            r.vy += (std.f32.clamp(up / DT, -12.0, 12.0) - r.vy) * 0.5
+            // The climb rate throws them off the end of a ramp. A step up MUST NOT.
+            r.vy = if std.f32.abs(up) <= slack { r.vy + (std.f32.clamp(up / DT, -12.0, 12.0) - r.vy) * 0.5 } else { 0.0 }
         }
     } else {
-        if !reeling { r.vy -= (if r.vy < 0.0 { FALL } else { GRAVITY }) * DT }
+        if !reeling { r.vy -= pull(r, wish.short) * DT }
         r.y += r.vy * DT
-        if !reeling && r.vy <= 0.0 && r.y <= floor.y && floor.y - r.y < 0.75 {
+        if !reeling && r.vy <= 0.0 && r.y <= floor.y && floor.y - r.y < (if stunned { 0.75 } else { LIFT }) {
             w.say(LANDED, i, r, std.f32.clamp(-r.vy / 14.0, 0.0, 1.0))
             r.y = floor.y
             r.ground = floor.y
-            r.vy = 0.0
-            r.on = true
             let (rx, rz) = w.ride(r)
             r.vx -= rx
             r.vz -= rz
+            w.touch_down(mut r, (wish.slide && !r.spent) || r.ready > 0.0)
         }
     }
     let speed = std.f32.hypot(r.vx, r.vz)
@@ -437,7 +417,7 @@ pub fn World.returned(w: World, r: Racer) -> Racer {
     let x = p.x - dz * across
     let z = p.z + dx * across
     let y = w.floor(x, z).y
-    Racer { x, z, y: (if y > w.level.sea { y } else { w.level.sea + 6.0 }) + 2.5, vx: 0.0, vy: 0.0, vz: 0.0, on: false, stun: 0.0, out: 0.0, line: 0.0, cast: 0.0, way: 0, gate: 0, stay: 0.0, wait: (w.tick % 53).to_f32() * 0.01, safe: 2.6, leg: r.save, along: w.miles[r.save.to_u64()], best: 0.0, idle: 0.0, face: std.f32.atan2(dx, dz), ..r }
+    Racer { x, z, y: (if y > w.level.sea { y } else { w.level.sea + 6.0 }) + 2.5, vx: 0.0, vy: 0.0, vz: 0.0, on: false, sliding: false, hopping: false, down: false, ready: 0.0, spent: false, burst: 0.0, cool: 0.0, cling: 0.0, used: NO_WALL, grace: 0.0, away: 0.0, flung: false, stun: 0.0, out: 0.0, line: 0.0, cast: 0.0, way: 0, gate: 0, stay: 0.0, wait: (w.tick % 53).to_f32() * 0.01, safe: 2.6, leg: r.save, along: w.miles[r.save.to_u64()], best: 0.0, idle: 0.0, face: std.f32.atan2(dx, dz), ..r }
 }
 
 /// Knocks a racer flying, unless they were hit a moment ago. Says whether it landed.
@@ -446,8 +426,12 @@ pub fn World.knock(mut w: World, i: u64, vx: f32, vz: f32, up: f32, stun: f32) -
     if r.safe > 0.0 || r.out > 0.0 { return false }
     r.vx = vx
     r.vz = vz
-    r.vy = up
+    // Thrown as long as racers always were, though they now fall faster.
+    r.vy = up * 1.23
     r.on = false
+    r.hopping = false
+    r.sliding = false
+    r.cling = 0.0
     r.stun = stun
     r.safe = stun + 0.9
     r.line = 0.0

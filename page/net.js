@@ -1,10 +1,10 @@
 // Online play: talks to the race server, and keeps this page's race in step with everyone else's.
-import { CUE, wrap } from './race.js'
+import { bits, CUE, wrap } from './race.js'
 
 export const SEATS = 6
 // These MUST match server/server.blood, server/room.blood and rules/replay.blood.
 const VERSION = 1, SAY = { MAKE: 1, JOIN: 2, BACK: 3, PICK: 4, CHOOSE: 5, START: 6, WISH: 7, AGAIN: 8, LEAVE: 9 }, HEAR = { WELCOME: 1, ROOM: 2, REFUSED: 3, GO: 4, TAPE: 5 }
-const PRINTED = 128, OVER = 129, AWAY = 1 << 23, STEER = 65535, BUTTONS = 31 << 16, STILL = 128 | 128 << 8
+const PRINTED = 128, OVER = 129, AWAY = 1 << 23, STEER = 65535 | 3 << 21, BUTTONS = 31 << 16, STILL = 128 | 128 << 8
 /** Why the server said no. The last two never come from it. */
 export const WHY = { WRONG: 1, FULL: 2, BUSY: 3, TRIES: 4, GONE: 5, TAKEN: 6, OLD: 7, NOWHERE: 8, LOST: 9 }
 /** Letters a code can have, and how many. */
@@ -154,7 +154,7 @@ export function follow(course, room, on = {}) {
   /** Until the server has seen the new timing, what it says is about the old. */
   function leap(n) { n = Math.min(n, AHEAD - 5 - (tick - known)); if (n < 1) return 0; trust = tick + n + usual; story.early.length = 0; return n }
 
-  race.wish = (who, x, z, press) => { next = rules.net_pack(x, z, (press.jump ? 1 : 0) | (press.shove ? 2 : 0) | (press.back ? 4 : 0) | (press.left ? 8 : 0) | (press.right ? 16 : 0)) }
+  race.wish = (who, x, z, press) => { next = rules.net_pack(x, z, bits(press)) }
   race.step = () => {
     race.events = []; const drawn = race.racers.map(({ x, y, z, face }) => ({ x, y, z, face })), came = read(), t0 = performance.now()
     silent = came ? 0 : silent + 1

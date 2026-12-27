@@ -7,9 +7,9 @@ priv fn World.rise(w: World, r: Racer, x: f32, z: f32, far: f32) -> f32 { w.floo
 /// Seconds until a racer in the air, or one about to jump, is back at the height they left.
 priv fn airtime(r: Racer) -> f32 {
     let vy = if r.on { JUMP } else { r.vy }
-    let up = std.f32.max(0.0, vy) / GRAVITY
-    let high = (if r.on { 0.0 } else { std.f32.max(0.0, r.y - r.ground) }) + up * up * GRAVITY * 0.5
-    std.f32.max(0.1, up + (if vy < 0.0 { vy / FALL } else { 0.0 }) + std.f32.sqrt((if vy < 0.0 { vy * vy / FALL / FALL } else { 0.0 }) + 2.0 * high / FALL))
+    let up = std.f32.max(0.0, vy) / WEIGHT
+    let high = (if r.on { 0.0 } else { std.f32.max(0.0, r.y - r.ground) }) + up * up * WEIGHT * 0.5
+    std.f32.max(0.1, up + (if vy < 0.0 { vy / WEIGHT } else { 0.0 }) + std.f32.sqrt((if vy < 0.0 { vy * vy / WEIGHT / WEIGHT } else { 0.0 }) + 2.0 * high / WEIGHT))
 }
 
 priv fn World.drop(w: World, r: Racer, way: Wish, far: f32) -> bool { w.floor(r.x + way.x * far, r.z + way.z * far).y < w.level.sea }
@@ -64,7 +64,7 @@ priv fn World.detour(w: World, i: u64, mut r: Racer) -> Option<Wish> {
     if has == 0 { wish.left = use_it } else { wish.right = use_it }
     // Wait at a gap that is too wide to jump, until there is a way over it.
     let fast = std.f32.hypot(r.vx, r.vz)
-    let ahead = 0.6 + fast * fast / 60.0
+    let ahead = 0.6 + fast * fast / 120.0
     if r.on && !use_it && w.drop(r, wish, ahead) {
         if w.drop(r, wish, ahead + 3.5) || w.rise(r, wish.x, wish.z, ahead + 3.5) > 1.2 { wish.x = 0.0; wish.z = 0.0 } else if w.drop(r, wish, 0.3 + fast * 0.03) { wish.jump = true }
     }

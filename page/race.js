@@ -1,10 +1,10 @@
 // The rules live in Blood, compiled to WebAssembly. This file only passes numbers in and out.
 export const TICK = 1 / 60
-export const CUE = { JUMPED: 1, LANDED: 2, SPLASHED: 3, KNOCKED: 4, SWUNG: 5, SAVED: 6, FINISHED: 7, LAID: 8, PULLED: 9, HOOKED: 10, YANKED: 11, DROPPED: 12, TOOK: 13, HOME: 14, NOPE: 15, OPENED: 16, SHUT: 17, BOLTED: 18, FREED: 19 }
+export const CUE = { JUMPED: 1, LANDED: 2, SPLASHED: 3, KNOCKED: 4, SWUNG: 5, SAVED: 6, FINISHED: 7, SLID: 20, LAID: 8, PULLED: 9, HOOKED: 10, YANKED: 11, DROPPED: 12, TOOK: 13, HOME: 14, NOPE: 15, OPENED: 16, SHUT: 17, BOLTED: 18, FREED: 19 }
 
 // These MUST match `race_read` in web/web.blood.
-const HEAD = 11, RACER = 26, EVENT = 6, ROOM = 4096
-const FIELDS = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'face', 'on', 'stun', 'safe', 'out', 'swing', 'along', 'finish', 'falls', 'shoves', 'steals', 'tired', 'left', 'leftOwner', 'right', 'rightOwner', 'rope', 'ropeX', 'ropeY', 'ropeZ']
+const HEAD = 11, RACER = 28, EVENT = 6, ROOM = 4096
+const FIELDS = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'face', 'on', 'stun', 'safe', 'out', 'swing', 'along', 'finish', 'falls', 'shoves', 'steals', 'tired', 'left', 'leftOwner', 'right', 'rightOwner', 'rope', 'ropeX', 'ropeY', 'ropeZ', 'sliding', 'wall']
 
 const fetchBytes = async url => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()) }
 
@@ -33,8 +33,8 @@ class Race {
     if (gear) this.equip(0, gear); else this.read()
   }
 
-  /** `press` is { jump, shove, back, left, right }. */
-  wish(who, x, z, press) { this.rules.race_wish(this.handle, who, x, z, (press.jump ? 1 : 0) | (press.shove ? 2 : 0) | (press.back ? 4 : 0) | (press.left ? 8 : 0) | (press.right ? 16 : 0)) }
+  /** `press` is { jump, shove, back, left, right, slide, short }. */
+  wish(who, x, z, press) { this.rules.race_wish(this.handle, who, x, z, bits(press)) }
   /** Chooses what a racer brings, before the start: 1 is a plank, 2 is a grapple. `gear` does it for the first one. */
   equip(who, gear) { this.rules.race_equip(this.handle, who, gear); this.read() }
   /** What each of someone's two slots would do now. */
@@ -76,6 +76,8 @@ class Race {
   }
 }
 
+/** The buttons of a wish as the rules number them. */
+export const bits = p => (p.jump ? 1 : 0) | (p.shove ? 2 : 0) | (p.back ? 4 : 0) | (p.left ? 8 : 0) | (p.right ? 16 : 0) | (p.slide ? 32 : 0) | (p.short ? 64 : 0)
 export const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
 /** Where something is between two ticks. */
 export const between = (p, t) => p.was + (p.now - p.was) * t

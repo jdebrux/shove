@@ -30,7 +30,7 @@ test "a belt never makes anyone run faster or jump higher, and can always be bea
     let v = alone(BELTS, -20.0, 0.0)?
     v.racers[0].wish.jump = true
     for _ in 0..60 { v.step(); flat = std.f32.max(flat, v.racers[0].y) }
-    assert top == flat && top > 1.4
+    assert top == flat && top > 1.2
 }
 
 test "a belt carries loose gear" {
