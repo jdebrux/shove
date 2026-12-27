@@ -1,10 +1,10 @@
 // The rules live in Blood, compiled to WebAssembly. This file only passes numbers in and out.
 export const TICK = 1 / 60
-export const CUE = { JUMPED: 1, LANDED: 2, SPLASHED: 3, KNOCKED: 4, SWUNG: 5, SAVED: 6, FINISHED: 7, SLID: 20, BUMPED: 21, LAID: 8, PULLED: 9, HOOKED: 10, YANKED: 11, DROPPED: 12, TOOK: 13, HOME: 14, NOPE: 15, OPENED: 16, SHUT: 17, BOLTED: 18, FREED: 19 }
+export const CUE = { JUMPED: 1, LANDED: 2, SPLASHED: 3, KNOCKED: 4, SWUNG: 5, SAVED: 6, FINISHED: 7, SLID: 20, HIT: 22, MISSED: 23, BOWLED: 24, SLAMMED: 25, ROLLED: 26, LAID: 8, PULLED: 9, HOOKED: 10, YANKED: 11, DROPPED: 12, TOOK: 13, HOME: 14, NOPE: 15, OPENED: 16, SHUT: 17, BOLTED: 18, FREED: 19 }
 
 // These MUST match `race_read` in web/web.blood.
-const HEAD = 11, RACER = 28, EVENT = 6, ROOM = 4096
-const FIELDS = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'face', 'on', 'stun', 'safe', 'out', 'swing', 'along', 'finish', 'falls', 'shoves', 'steals', 'tired', 'left', 'leftOwner', 'right', 'rightOwner', 'rope', 'ropeX', 'ropeY', 'ropeZ', 'sliding', 'wall']
+const HEAD = 11, RACER = 32, EVENT = 6, ROOM = 4096
+const FIELDS = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'face', 'on', 'stun', 'safe', 'out', 'swing', 'along', 'finish', 'falls', 'shoves', 'steals', 'tired', 'left', 'leftOwner', 'right', 'rightOwner', 'rope', 'ropeX', 'ropeY', 'ropeZ', 'sliding', 'wall', 'stop', 'live', 'rolling', 'floored']
 
 const fetchBytes = async url => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()) }
 
@@ -42,6 +42,8 @@ class Race {
     this.rules.race_hint(this.handle, who, this.out, 14); const v = new Float32Array(this.rules.memory.buffer, this.out, 14)
     return [0, 7].map(at => { const [kind, x, y, z, x1, y1, z1] = v.subarray(at, at + 7); return { kind, x, y, z, x1, y1, z1 } })
   }
+  /** Who a racer would go for if they shoved now, or -1. */
+  mark(who) { return this.rules.race_mark(this.handle, who) }
   auto(who, on) { this.rules.race_auto(this.handle, who, on ? 1 : 0) }
   floor(x, z) { return this.rules.race_floor(this.handle, x, z) }
   print() { return this.rules.race_print(this.handle) >>> 0 }

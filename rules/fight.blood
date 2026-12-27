@@ -1,38 +1,145 @@
-/// Racers against racers: shoves, trips, and what being hit costs. Each attack has an answer: a slide ducks a shove, a jump clears a slide,
-/// and a shove reaches someone in the air. Islands keep the plain shove, or their pests could not be moved.
+/// Racers against racers: the lunging shove, slide trips, and what being hit costs. Each attack has an answer: a slide ducks a shove,
+/// a jump clears a slide, and slide pressed on landing rolls out of a hit. Islands keep the plain shove, or their pests could not be moved.
 namespace rules
 
-/// Seconds a shove takes to land, which MUST be long enough to see it coming, and how long the arms then stay out.
-pub const WINDUP: f32 = 0.2
+/// Seconds a shove winds up before the lunge. Rivals take longer, so that theirs can be seen coming.
+pub const WINDUP: f32 = 0.08
+const TELL: f32 = 0.3
+/// Seconds the arms stay out. `swing` counts down through the wind-up, then through this.
 pub const FOLLOW: f32 = 0.28
-const REST: f32 = 0.8
+/// Seconds a lunge can still connect, and how close it MUST come.
+const ACTIVE: f32 = 0.2
+const CONTACT: f32 = 1.5
+/// The speed a lunge adds, and the most it can make. Faster than this, a racer could pass through a thin wall.
+const LUNGE: f32 = 6.0
+const FASTEST: f32 = 24.0
+/// How far a lunge turns towards someone ahead, from 0 to 1, how far off they can be, and the least cosine off straight.
+const AIM: f32 = 0.6
+const SEEK: f32 = 7.0
+const CONE: f32 = 0.5
+/// Which way a victim flies: 0 is away from the point of contact, 1 is the way the striker runs.
+const LINE: f32 = 0.35
+/// The speed a victim flies at, how much of the striker's speed adds to it, and how high.
+const POWER: f32 = 8.0
+const CARRY: f32 = 0.6
+const LOFT: f32 = 4.5
+/// Ticks both are frozen on contact, before the harder hits add to it.
+const FREEZE: f32 = 5.0
+/// A striker ends a hit with the speed they brought to it, plus this. The lunge is only lent, or each hit would be a free boost.
+const GAIN: f32 = 1.5
+/// Seconds before shoving again after a hit and after a miss, and the share of speed a miss costs.
+const CHAIN: f32 = 0.15
+const REST: f32 = 0.7
+const RIVAL_REST: f32 = 1.5
+const STUMBLE: f32 = 0.2
+/// A press made this early is still honoured.
+const BUFFER: f32 = 0.18
+/// Seconds a hit keeps someone down, and either side of landing in which slide rolls out of it.
+const DOWN: f32 = 1.2
+const ROLL_WINDOW: f32 = 0.2
+/// Seconds the roll takes to show.
+const ROLL: f32 = 0.35
+/// Seconds a floored racer skids before being braked, and how hard. Without it a long knockdown would also be a long throw.
+const SKID: f32 = 0.35
+const LIE: f32 = 68.0
 /// How long a fresh slide, the kind that gives a boost, ducks shoves and trips.
 pub const KEEN: f32 = 0.6
-
-/// A racer no faster than this hits with no weight at all. Full weight, 1, comes at running speed.
-const SOFT: f32 = 6.0
-const HEAVIEST: f32 = 1.25
-/// From this weight up, a hit knocks its victim off their feet and shakes gear loose. Below it, they are only nudged.
-const HARD: f32 = 0.5
-
-priv fn weight(r: Racer) -> f32 { std.f32.clamp((std.f32.hypot(r.vx, r.vz) - SOFT) / (TOP_SPEED - SOFT), 0.0, HEAVIEST) }
+/// A striker or a flying body at least this quick shakes gear loose.
+const LOOSENS: f32 = 9.75
+/// A slide MUST be this quick to trip.
+const TRIPPING: f32 = 10.0
+/// The wait between shoves on an island.
+const PEST_REST: f32 = 0.8
 
 /// Whether they are low and quick enough to pass under a shove, and to trip whoever they meet.
 pub fn ducking(r: Racer) -> bool { r.on && r.sliding && r.keen > 0.0 }
 
+priv fn open_to(o: Racer) -> bool { o.out <= 0.0 && o.safe <= 0.0 }
+
+priv fn unit(x: f32, z: f32) -> (f32, f32) {
+    let d = std.f32.hypot(x, z)
+    if d < 0.001 { (0.0, 0.0) } else { (x / d, z / d) }
+}
+
+/// The way someone means to go: what they press, or else the way they face.
+priv fn meant(r: Racer) -> (f32, f32) {
+    if std.f32.hypot(r.wish.x, r.wish.z) > 0.3 { return unit(r.wish.x, r.wish.z) }
+    let (s, c) = std.f32.sin_cos(r.face)
+    (s, c)
+}
+
+/// Who a lunge that way would turn towards, or the number of racers for nobody.
+priv fn World.target(w: World, i: u64, r: Racer, wx: f32, wz: f32) -> u64 {
+    let best = w.racers.len()
+    let score: f32 = -9.0
+    for j in 0..w.racers.len() {
+        let o = w.racers[j]
+        if j == i || !open_to(o) || std.f32.abs(o.y - r.y) > 2.0 { continue }
+        let dx = o.x - r.x
+        let dz = o.z - r.z
+        let d = std.f32.hypot(dx, dz)
+        if d > SEEK || d < 0.001 { continue }
+        let ahead = (dx * wx + dz * wz) / d
+        if ahead < CONE { continue }
+        let s = ahead * 2.0 - d / SEEK
+        if s > score { score = s; best = j }
+    }
+    best
+}
+
+/// Who a racer would go for if they shoved now, or -1. The page rings them.
+pub fn World.mark(w: World, i: u64) -> i32 {
+    if w.roam || i >= w.racers.len() { return -1 }
+    let r = w.racers[i]
+    if r.stun > 0.0 || r.out > 0.0 { return -1 }
+    let (x, z) = meant(r)
+    let j = w.target(i, r, x, z)
+    if j < w.racers.len() { j.to_i32() } else { -1 }
+}
+
 /// Starts a shove. There is none from a slide, which is an attack of its own.
 pub fn World.wind_up(mut w: World, i: u64, mut r: Racer) {
     if r.sliding && r.on && !w.roam { return }
-    r.rest = REST
-    r.swing = if w.roam { FOLLOW } else { WINDUP + FOLLOW }
+    r.queued = 0.0
+    if w.roam {
+        r.rest = PEST_REST
+        r.swing = FOLLOW
+        w.say(SWUNG, i, r, 1.0)
+        w.shove(i, mut r)
+        return
+    }
+    r.swing = (if r.rival { TELL } else { WINDUP }) + FOLLOW
     w.say(SWUNG, i, r, 1.0)
-    if w.roam { w.shove(i, mut r) }
 }
 
-/// The arms arrive, and hit whoever is in reach in front.
-pub fn World.shove(mut w: World, i: u64, mut r: Racer) {
+/// Throws the racer forward, turned a little towards whoever is ahead.
+pub fn World.lunge(mut w: World, i: u64, mut r: Racer) {
+    let (wx, wz) = meant(r)
+    let dx = wx
+    let dz = wz
+    let j = w.target(i, r, wx, wz)
+    if j < w.racers.len() {
+        let o = w.racers[j]
+        // A little ahead of a moving target.
+        let (tx, tz) = unit(o.x + o.vx * 0.12 - r.x, o.z + o.vz * 0.12 - r.z)
+        let (mx, mz) = unit(wx * (1.0 - AIM) + tx * AIM, wz * (1.0 - AIM) + tz * AIM)
+        dx = mx
+        dz = mz
+    }
+    r.brought = std.f32.hypot(r.vx, r.vz)
+    let fast = std.f32.min(FASTEST, r.brought + LUNGE)
+    r.vx = dx * fast
+    r.vz = dz * fast
+    r.face = std.f32.atan2(dx, dz)
+    r.lx = dx
+    r.lz = dz
+    r.live = ACTIVE
+    r.met = 0
+}
+
+/// The island shove, which lands at once on whoever is in reach in front.
+priv fn World.shove(mut w: World, i: u64, mut r: Racer) {
     let (fx, fz) = std.f32.sin_cos(r.face)
-    let much = weight(r)
     r.vx += fx * 3.0
     r.vz += fz * 3.0
     for j in 0..w.racers.len() {
@@ -42,55 +149,151 @@ pub fn World.shove(mut w: World, i: u64, mut r: Racer) {
         let dz = o.z - r.z
         let d = std.f32.hypot(dx, dz)
         if d >= 2.2 || std.f32.abs(o.y - r.y) >= 1.4 || dx * fx + dz * fz <= d * 0.3 { continue }
-        if w.roam {
-            if w.knock(j, fx * 13.0, fz * 13.0, 6.0, 0.75) { r.shoves += 1; w.spill(j, fx, fz) }
-        } else if !ducking(o) && w.hit(j, fx, fz, much, 3.2 + 2.0 * much) { r.shoves += 1 }
+        if w.knock(j, fx * 13.0, fz * 13.0, 6.0, 0.75) { r.shoves += 1; w.spill(j, fx, fz) }
     }
 }
 
-/// Trips whoever a fresh, fast slide runs into, unless they are in the air or low themselves.
-pub fn World.trips(mut w: World) {
+/// Lunges connect, fresh slides trip, and thrown racers bowl others over or roll out. It MUST run once everyone has moved.
+pub fn World.fight(mut w: World) {
     if w.roam { return }
     for i in 0..w.racers.len() {
         let r = w.racers[i]
-        let much = weight(r)
-        if !ducking(r) || r.out > 0.0 || much < HARD { continue }
-        let speed = std.f32.hypot(r.vx, r.vz)
-        let fx = r.vx / speed
-        let fz = r.vz / speed
-        for j in 0..w.racers.len() {
-            let o = w.racers[j]
-            if j == i || !o.on || ducking(o) || std.f32.abs(o.y - r.y) > 0.6 { continue }
-            let dx = o.x - r.x
-            let dz = o.z - r.z
-            let d = std.f32.hypot(dx, dz)
-            if d < 1.2 && dx * fx + dz * fz > d * 0.5 && w.hit(j, fx, fz, much, 2.6 + 1.2 * much) { w.racers[i].shoves += 1 }
+        if r.stop > 0 || r.out > 0.0 { continue }
+        if r.live > 0.0 {
+            w.meet(i)
+            let after = w.racers[i]
+            if after.live > 0.0 && after.stop == 0 {
+                w.racers[i].live = std.f32.max(0.0, after.live - DT)
+                if w.racers[i].live <= 0.0 && after.met == 0 { w.whiff(i) }
+            }
+        } else if r.swing <= FOLLOW {
+            w.trip(i)
+        }
+        if w.racers[i].flying {
+            w.fly(i)
+            w.recover(i)
         }
     }
 }
 
-/// Hits someone along `fx, fz` with this much weight. Says whether it knocked them down.
-priv fn World.hit(mut w: World, j: u64, fx: f32, fz: f32, much: f32, up: f32) -> bool {
-    let o = w.racers[j]
-    if o.safe > 0.0 || o.out > 0.0 { return false }
-    let old = std.f32.hypot(o.vx, o.vz)
-    let hard = much >= HARD
-    let push = if hard { 5.0 + 4.0 * much } else { 2.0 + 5.0 * much }
-    let keep = if hard { 1.0 - 0.5 * much } else { 1.0 }
-    let vx = o.vx * keep + fx * push
-    let vz = o.vz * keep + fz * push
-    // A hit MUST NOT leave a runner faster than it found them, even from behind.
-    let most = std.f32.max(old * keep, push - old * 0.5)
-    let k = std.f32.min(1.0, most / std.f32.max(std.f32.hypot(vx, vz), 0.001))
-    if !hard {
-        w.racers[j].vx = vx * k
-        w.racers[j].vz = vz * k
-        // Just long enough off balance to be moved.
-        w.racers[j].stun = std.f32.max(o.stun, 0.12)
-        w.say(BUMPED, j, o, much)
-        return false
+priv fn World.meet(mut w: World, i: u64) {
+    for j in 0..w.racers.len() {
+        let r = w.racers[i]
+        let o = w.racers[j]
+        if j == i || r.met & 1u32 << j.to_u32() != 0 || !open_to(o) || ducking(o) { continue }
+        let dx = o.x - r.x
+        let dz = o.z - r.z
+        let d = std.f32.hypot(dx, dz)
+        if d >= CONTACT || std.f32.abs(o.y - r.y) >= 1.4 || dx * r.lx + dz * r.lz <= d * 0.1 { continue }
+        w.blow(i, j, r.lx, r.lz, r.brought)
     }
-    if !w.knock(j, vx * k, vz * k, up, 0.25 + 0.15 * much) { return false }
-    w.spill(j, fx, fz)
-    true
+}
+
+/// A fresh slide trips whoever it runs into, unless they are in the air or low themselves.
+priv fn World.trip(mut w: World, i: u64) {
+    for j in 0..w.racers.len() {
+        let r = w.racers[i]
+        let o = w.racers[j]
+        let speed = std.f32.hypot(r.vx, r.vz)
+        if !ducking(r) || speed < TRIPPING || j == i || !o.on || ducking(o) || !open_to(o) || std.f32.abs(o.y - r.y) > 0.6 { continue }
+        let dx = o.x - r.x
+        let dz = o.z - r.z
+        let d = std.f32.hypot(dx, dz)
+        if d >= 1.2 || dx * r.vx + dz * r.vz <= d * speed * 0.5 { continue }
+        w.blow(i, j, r.vx / speed, r.vz / speed, speed)
+    }
+}
+
+/// A lunge or slide of `i` meeting `j`, going `dx, dz`. `brought` is the speed `i` had of their own.
+priv fn World.blow(mut w: World, i: u64, j: u64, dx: f32, dz: f32, brought: f32) {
+    let was = w.racers[i]
+    w.topple(i, j, was.x, was.z, dx, dz, POWER + CARRY * std.f32.hypot(was.vx, was.vz), brought >= LOOSENS)
+    let r = w.racers[i]
+    let fast = std.f32.min(FASTEST, brought + GAIN)
+    r.vx = dx * fast
+    r.vz = dz * fast
+    r.cool = 0.0
+    r.rest = CHAIN
+    r.live = 0.0
+    r.stop = w.racers[j].stop
+    r.met = r.met | 1u32 << j.to_u32()
+    w.racers[i] = r
+}
+
+/// Sends `j` flying at `speed` and gives `i` the credit. `runx, runz` is the way the blow was going.
+pub fn World.topple(mut w: World, i: u64, j: u64, fromx: f32, fromz: f32, runx: f32, runz: f32, speed: f32, loosens: bool) {
+    let o = w.racers[j]
+    let (nx, nz) = unit(o.x - fromx, o.z - fromz)
+    let (ox, oz) = unit(nx * (1.0 - LINE) + runx * LINE, nz * (1.0 - LINE) + runz * LINE)
+    if !w.knock(j, ox * speed, oz * speed, LOFT, DOWN) { return }
+    let force = std.f32.clamp((speed - 6.0) / 14.0, 0.0, 1.5)
+    let v = w.racers[j]
+    v.flying = true
+    v.by = i.to_u32()
+    v.met = 0
+    v.tapped = false
+    v.since = 9.0
+    v.landed = 9.0
+    v.stop = std.f32.round(FREEZE * (0.6 + 0.6 * force)).to_u32()
+    w.racers[j] = v
+    if i != j { w.racers[i].shoves += 1 }
+    w.say(HIT, j, o, force)
+    if loosens { w.spill(j, ox, oz) }
+}
+
+/// A lunge that met nobody. It MUST NOT leave them faster than before, or shoving thin air would be the quickest way to run.
+priv fn World.whiff(mut w: World, i: u64) {
+    let r = w.racers[i]
+    let now = std.f32.hypot(r.vx, r.vz)
+    let left = std.f32.min(now, r.brought) * (1.0 - STUMBLE) / std.f32.max(now, 0.001)
+    r.vx *= left
+    r.vz *= left
+    r.rest = if r.rival { RIVAL_REST } else { REST }
+    w.racers[i] = r
+    w.say(MISSED, i, r, 1.0)
+}
+
+/// A flying body knocks over whoever it meets.
+priv fn World.fly(mut w: World, i: u64) {
+    let r = w.racers[i]
+    let speed = std.f32.hypot(r.vx, r.vz)
+    if speed <= 7.0 { return }
+    for j in 0..w.racers.len() {
+        let o = w.racers[j]
+        if j == i || j.to_u32() == r.by || w.racers[i].met & 1u32 << j.to_u32() != 0 || !open_to(o) { continue }
+        if std.f32.hypot(o.x - r.x, o.z - r.z) >= 1.3 || std.f32.abs(o.y - r.y) >= 1.5 { continue }
+        w.racers[i].met = w.racers[i].met | 1u32 << j.to_u32()
+        w.say(BOWLED, j, o, 1.0)
+        w.topple(r.by.to_u64(), j, r.x, r.z, r.vx / speed, r.vz / speed, speed * 0.85, speed >= LOOSENS)
+        w.racers[i].vx = r.vx * 0.6
+        w.racers[i].vz = r.vz * 0.6
+    }
+}
+
+/// Rolling out ends a knockdown and keeps the speed. Only the first press counts, so mashing MUST NOT work.
+priv fn World.recover(mut w: World, i: u64) {
+    let r = w.racers[i]
+    if r.stun <= 0.0 { if r.on { w.racers[i].flying = false }; return }
+    if !r.on { return }
+    if r.landed > 8.0 { r.landed = 0.0 }
+    if r.since > ROLL_WINDOW || r.landed > ROLL_WINDOW {
+        if r.landed > SKID {
+            let v = std.f32.hypot(r.vx, r.vz)
+            let left = std.f32.max(0.0, v - LIE * DT) / std.f32.max(v, 0.001)
+            r.vx *= left
+            r.vz *= left
+        }
+        w.racers[i] = r
+        return
+    }
+    let (x, z) = unit(r.vx, r.vz)
+    let fast = std.f32.max(9.0, std.f32.hypot(r.vx, r.vz))
+    r.vx = x * fast
+    r.vz = z * fast
+    r.stun = 0.0
+    r.safe = std.f32.max(r.safe, 0.6)
+    r.flying = false
+    r.rolling = ROLL
+    w.racers[i] = r
+    w.say(ROLLED, i, r, 1.0)
 }

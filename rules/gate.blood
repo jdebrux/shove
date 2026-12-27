@@ -232,7 +232,7 @@ priv fn World.spite_at(mut w: World, k: u64, i: u64, mut r: Racer) -> Option<Wis
         if reach > 7.0 { return .None }
         let (fx, fz) = std.f32.sin_cos(r.face)
         let wish = towards(r, o.x, o.z, 1.0)
-        wish.shove = reach < 2.0 && r.rest <= 0.0 && fx * wish.x + fz * wish.z > 0.5
+        wish.shove = reach < 2.5 && r.rest <= 0.0 && fx * wish.x + fz * wish.z > 0.5
         return .Some(wish)
     }
     let behind = false
