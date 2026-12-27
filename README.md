@@ -25,7 +25,7 @@ server only answers to your own computer, so playing over the internet needs
 <img src="docs/assets/race.webp" width="100%" alt="Mid-race on Pier Pressure: animals carrying planks and grapples run past beach huts, with your place, the time and your two gear slots on screen.">
 
 - **Everyone brings one thing**, a plank or a grapple, and has room for one more.
-- **A shove knocks it loose.** Whoever gets there first keeps it.
+- **A hard hit knocks it loose.** Shove at a run or slide into them. Whoever gets there first keeps it.
 - **Gear opens short cuts and causes trouble.** It never makes anyone faster.
 - **Gates need holding.** Stand on the pad to open one, then leg it.
 
