@@ -6,12 +6,19 @@
 |---|---|---|
 | Move | W A S D or arrows | Left stick |
 | Look | Drag | Right stick |
-| Jump | Space | A |
-| Shove | E, Shift or click | B or X |
+| Jump, hold for higher | Space | A |
+| Slide | Shift or C | B or LT |
+| Shove | E or click | X |
 | Use what you carry | Q and F | LB and RB |
 | Back to the last save point | R | Y |
 | Pause | Esc or P | Start |
 | Menu | Tab, Enter, and Esc to go back | Left stick, A, and B to go back |
+
+You are at full speed within a few steps, and go where you point.
+
+- **Slide**: hold it while running for a burst of speed. The slide ends once the burst is spent, though a downhill keeps it going.
+- **Jump**: hold it for height. A press just before landing, or just after running off an edge, still counts.
+- **Wall run**: jump alongside a tall wall and keep pushing forward. Jump again to kick off it.
 
 **Race** on the first screen leads to the courses, then to what to bring. **Pause** has the way out, and **Settings** for sound, the camera, colours and scenery. Settings hold for every course. "As the course has it" hands colours and scenery back to each course.
 
@@ -21,7 +28,7 @@ On a touch screen, drag on the left to move and on the right to look. The rest a
 
 Everyone brings one piece of gear and has room for one more. A shove knocks the newest piece loose, and whoever reaches it keeps it. Gear that sinks or lies too long goes back to whoever brought it.
 
-- **Plank**: bridges a gap up to 9 m wide, or leans on a wall up to 3 m high. Anyone can run along it. Press again to take it up, whoever is on it.
+- **Plank**: bridges a gap up to 12 m wide, or leans on a wall up to 3 m high. Anyone can run along it. Press again to take it up, whoever is on it.
 - **Grapple**: swings up to a hook within 15 m, or hauls back a rival just ahead.
 
 Gates block the way. Stand on the pad in front to open one, then run through before it rises again. Stand on the pad behind it to keep it shut, for 4 seconds in all. A shove or a grapple moves whoever is holding it. A plank goes over a shut gate, but falls when it opens.
