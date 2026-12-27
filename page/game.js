@@ -104,7 +104,7 @@ function puff(x, y, z, many, speed, size) {
 }
 function movePuffs(dt) {
   for (const p of puffs) if (p.left > 0) { p.left -= dt * 1.8; p.vy -= dt * 3; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt }
-  game.race.racers.forEach(r => { if (r.on && r.stun <= 0 && Math.hypot(r.vx, r.vz) > 7.2 && Math.random() < dt * 5) puff(r.x, r.y + 0.1, r.z, 1, 0.8, 0.5) })
+  game.race.racers.forEach(r => { if (r.on && r.stun <= 0 && (r.sliding || Math.hypot(r.vx, r.vz) > 14) && Math.random() < dt * 5) puff(r.x, r.y + 0.1, r.z, 1, 0.8, 0.5) })
 }
 
 /** Turns what happened in a tick into sound and dust. */
@@ -116,6 +116,7 @@ function hear(event) {
   if (cue === CUE.SPLASHED) { puff(x, game.course.level.sea - 0.2, z, 9, 6, 1.6); if (near) sound.play(game.view.fall.sound) }
   if (cue === CUE.KNOCKED) { puff(x, y + 1, z, 5, 3, 0.8); if (near) sound.play('hit') }
   if (cue === CUE.SWUNG && mine) sound.play('swing')
+  if (cue === CUE.SLID) { puff(x, y + 0.1, z, 3, 1.6, 0.6); if (mine) sound.play('swing') }
   if (cue === CUE.SAVED && mine) sound.play('save')
   if (cue === CUE.FINISHED && mine && game.playing) game.mode.finish?.(me)
   words.hear(game, event, near)
@@ -144,7 +145,7 @@ function end(title, text, { again = 'Race again', change = 'Change course' } = {
 }
 
 const controls = game.controls = new Controls($('view'), {
-  stick: $('stick'), buttons: { jump: $('t-jump'), shove: $('t-shove'), left: $('g-left'), right: $('g-right') }, playing: () => game.playing && $('menu').hidden && !$('paused').open, look: d => chase.spin += d,
+  stick: $('stick'), buttons: { jump: $('t-jump'), shove: $('t-shove'), slide: $('t-slide'), left: $('g-left'), right: $('g-right') }, playing: () => game.playing && $('menu').hidden && !$('paused').open, look: d => chase.spin += d,
   key(code) {
     if (game.mode.key?.(code)) return true
     if (document.querySelector('dialog[open]:not(#paused)')) return false
@@ -193,6 +194,9 @@ function draw(t) {
   screen.draw(chase.lens, focus.x + Math.sin(chase.yaw) * far, focus.z + Math.cos(chase.yaw) * far, playing && at, game.time)
 }
 
+/** The way round for the camera. Islands have none. */
+const round = () => game.race.island ? null : game.course.level.route
+
 function banner(me) {
   const { race } = game, holding = race.gates.find(g => g.holder === game.me)
   const text = race.countdown > 0 ? String(Math.ceil(race.countdown)) : race.clock < 0.7 ? 'Go!' : me.out > 0 ? game.view.fall.word : holding ? String(Math.ceil(holding.left)) : ''
@@ -218,9 +222,9 @@ function frame(now) {
     const { race } = game, t = bank / TICK, me = race.racers[game.me]
     race.racers.forEach((r, i) => poses[i].advance(r, t, passed, game.time))
     words.fade(passed); movePuffs(passed)
-    if (game.backdrop) film.follow(chase.lens, race, poses, game.course.level, passed); else chase.follow(me, poses[game.me], race, passed, controls.drag)
+    if (game.backdrop) film.follow(chase.lens, race, poses, game.course.level, passed); else chase.follow(me, poses[game.me], race, passed, controls.drag, round())
     if (game.playing) { banner(me); words.advise(game, me) }
-  } else if (!$('menu').hidden) chase.follow(game.race.racers[game.me], poses[game.me], game.race, passed, null) // Camera settings show at once, even while paused.
+  } else if (!$('menu').hidden) chase.follow(game.race.racers[game.me], poses[game.me], game.race, passed, null, round()) // Camera settings show at once, even while paused.
   draw(bank / TICK)
 }
 export function run() { requestAnimationFrame(t => { last = t; frame(t); document.body.classList.add('live'); $('load').remove(); $('modes').inert = false }) }
