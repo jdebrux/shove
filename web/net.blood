@@ -42,7 +42,7 @@ pub fn net_spots(handle: u64, mut out: [f32]) {
 /// Packs a wish into 3 bytes, exactly as the rules do.
 @export("net_pack")
 pub fn net_pack(x: f32, z: f32, press: u32) -> u32 {
-    rules.Wish { x, z, jump: press & 1 != 0, shove: press & 2 != 0, back: press & 4 != 0, left: press & 8 != 0, right: press & 16 != 0 }.pack()
+    rules.Wish { x, z, jump: press & 1 != 0, shove: press & 2 != 0, back: press & 4 != 0, left: press & 8 != 0, right: press & 16 != 0, slide: press & 32 != 0, short: press & 64 != 0 }.pack()
 }
 
 /// What a rival's brain would wish for in someone's place, packed. The checks play with it.

@@ -15,8 +15,9 @@ for (const gear of ['plank', 'grapple']) for (const kind of ['alone', 'crowd']) 
   const [kept, late, early, never] = PLANS.map(([p]) => mid(times(kind, gear, p))), all = PLANS.flatMap(([p]) => times(kind, gear, p))
   console.log(`  ${gear}, ${kind}: ` + PLANS.map(([, name], i) => `${name} ${s([kept, late, early, never][i])}`).join(', '))
   must(all.every(Number.isFinite), `${all.filter(t => !Number.isFinite(t)).length} never finished ${kind} with a ${gear}`)
-  if (kind === 'alone') { must(never - kept >= 10 && never - kept <= 26, `a ${gear} is worth ${s(never - kept)} s, not 10 to 26`); must(early - kept >= 5, `losing a ${gear} early costs only ${s(early - kept)} s`) }
-  must(kept > 90 && never < 200, `${kind} with a ${gear} takes ${s(kept)} to ${s(never)} s, not 90 to 200`)
+  // The courses are short for this running speed, so these are under the two to three minutes a long course SHOULD take.
+  if (kind === 'alone') { must(never - kept >= 7 && never - kept <= 18, `a ${gear} is worth ${s(never - kept)} s, not 7 to 18`); must(early - kept >= 3.5, `losing a ${gear} early costs only ${s(early - kept)} s`) }
+  must(kept > 60 && never < 140, `${kind} with a ${gear} takes ${s(kept)} to ${s(never)} s, not 60 to 140`)
 }
 
 // Whole races between a person who plays like a good rival, and five rivals.
@@ -31,7 +32,7 @@ must(packs.every(p => p.times.every(Number.isFinite)), 'someone never finished a
 const miles = [0]; route.slice(1).forEach((p, i) => miles.push(miles[i] + Math.hypot(p.x - route[i].x, p.z - route[i].z)))
 const long = miles[finish], tenths = Array(10).fill(0); packs.flatMap(p => p.falls).forEach(f => tenths[Math.min(9, Math.floor(f / long * 10))]++)
 const nearest = (p, from) => route.slice(1).reduce((best, q, i) => { if (i < from) return best; const a = route[i], l = miles[i + 1] - miles[i], t = Math.max(0, Math.min(l, ((p.x - a.x) * (q.x - a.x) + (p.z - a.z) * (q.z - a.z)) / l)), d = Math.hypot(a.x + (q.x - a.x) * t / l - p.x, a.z + (q.z - a.z) * t / l - p.z); return d < best[0] - 1e-3 ? [d, miles[i] + t] : best }, [Infinity, 0])[1]
-const share = t => `${Math.round(t / long * 100)}%`, saves = level.detours.filter(d => d.gear !== 'None').map(d => { let l = 0, p = route[d.from]; for (const q of d.points) { l += Math.hypot(q.x - p.x, q.z - p.z); p = q } return `${d.gear} at ${share(miles[d.from])} ${s((nearest(p, d.from) - miles[d.from] - l) / 9.2)}` })
+const share = t => `${Math.round(t / long * 100)}%`, saves = level.detours.filter(d => d.gear !== 'None').map(d => { let l = 0, p = route[d.from]; for (const q of d.points) { l += Math.hypot(q.x - p.x, q.z - p.z); p = q } return `${d.gear} at ${share(miles[d.from])} ${s((nearest(p, d.from) - miles[d.from] - l) / 13.5)}` })
 let apart = 0, last = 0; route.forEach((p, i) => { if (p.save && i < finish) { apart = Math.max(apart, miles[i] - last); last = miles[i] } })
 console.log(`  falls in each tenth of the way: ${tenths.join(' ')}. ${Math.round(long)} m long, with save points up to ${Math.round(apart)} m apart`)
 console.log(`  seconds each way saves at a run: ${saves.join(', ')}`)

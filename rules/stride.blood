@@ -1,0 +1,349 @@
+/// A racer's own effort: running, sliding, jumping and running along walls. It only sets how fast they are going. `World.act` moves them.
+namespace rules
+
+pub const TOP_SPEED: f32 = 13.5
+const PUSH_OFF: f32 = 40.0
+const GRIP: f32 = 68.0
+/// Knocked silly, a racer barely steers, and takes a while to stop.
+const STUN_GRIP: f32 = 34.0
+const STUN: f32 = 0.04
+/// A turn wider than this, in radians, costs speed, this much of it for each radian turned.
+const SHARP: f32 = 0.6
+const PLANT: f32 = 0.2
+/// How fast a runner on foot turns, and how much slower a slide or a fast jump does, in radians a second.
+const TURN: f32 = 15.708
+const BEND: f32 = 3.491
+/// Speed lost each second above running speed on foot, in the air, and to friction in a slide.
+const FADE: f32 = 3.0
+const AIR: f32 = 1.0
+const GLIDE: f32 = 2.0
+/// Speed a slide adds as it starts, up to running speed plus this, and the seconds until it has worn off.
+const KICK: f32 = 2.5
+const LASTS: f32 = 0.7
+/// A slide lasts at least this long, so that a tap still shows. Then how long after a boost before another.
+const LEAST: f32 = 0.35
+const COOL: f32 = 2.0
+/// Faster than this, a racer could pass through a thin wall.
+const MOST: f32 = 30.0
+
+/// The pull on a racer in the air. It MUST stay the same over a held jump, or the jump looks like slow motion.
+pub const WEIGHT: f32 = 32.0
+/// How fast a jump leaves the ground, which takes it 1.3 m up.
+pub const JUMP: f32 = 9.12
+/// How many times harder a rising jump is pulled once the button is let go.
+const CUT: f32 = 2.5
+
+/// How near a wall a racer in the air catches hold of it, and how far it MUST stand above them.
+const CATCH: f32 = 0.6
+const HOLD: f32 = 1.2
+/// Slower than this along a wall, a racer cannot stay on it.
+const CLING: f32 = 7.0
+/// How long a wall holds a racer, the pull on them there, and the fastest they may still be climbing as they take hold.
+const WALL_TIME: f32 = 1.1
+const WALL_PULL: f32 = 9.0
+const WALL_RISE: f32 = 4.0
+/// Speed a kick off a wall gives, straight out from it.
+const KICK_OFF: f32 = 8.0
+pub const NO_WALL: u32 = 4_294_967_295
+
+/// How far to one side a racer drifts to miss the end of a wall, in tenths of a metre, and how fast.
+const NUDGE: u32 = 5
+const DRIFT: f32 = 6.0
+
+/// Turns a velocity towards a direction, by `most` radians at the very most.
+priv fn bend(vx: f32, vz: f32, wx: f32, wz: f32, most: f32) -> (f32, f32) {
+    let speed = std.f32.hypot(vx, vz)
+    let from = std.f32.atan2(vx, vz)
+    let by = wrap(std.f32.atan2(wx, wz) - from)
+    let (s, c) = std.f32.sin_cos(from + std.f32.clamp(by, -most, most))
+    (s * speed, c * speed)
+}
+
+/// Moves a velocity towards another, by `most` at the very most.
+priv fn steer(vx: f32, vz: f32, tx: f32, tz: f32, most: f32) -> (f32, f32) {
+    let need = std.f32.hypot(tx - vx, tz - vz)
+    if need <= most { return (tx, tz) }
+    (vx + (tx - vx) * most / need, vz + (tz - vz) * most / need)
+}
+
+/// How steeply the ground rises towards x and towards z. Edges and walls do not count.
+priv fn World.slope(w: World, x: f32, z: f32) -> (f32, f32) {
+    let e: f32 = 0.15
+    let sx = (w.floor(x + e, z).y - w.floor(x - e, z).y) / (2.0 * e)
+    let sz = (w.floor(x, z + e).y - w.floor(x, z - e).y) / (2.0 * e)
+    (if std.f32.abs(sx) < 3.0 { sx } else { 0.0 }, if std.f32.abs(sz) < 3.0 { sz } else { 0.0 })
+}
+
+/// Sets how fast a racer is going from what they wish. One who is `reeling` in a rope cannot steer.
+pub fn World.stride(mut w: World, i: u64, mut r: Racer, wish: Wish, reeling: bool) {
+    let long = std.f32.hypot(wish.x, wish.z)
+    let much = std.f32.min(1.0, long)
+    let pushing = long > 0.1
+    let wx = wish.x / std.f32.max(long, 0.001)
+    let wz = wish.z / std.f32.max(long, 0.001)
+    let top = TOP_SPEED * r.boost
+    r.cool = std.f32.max(0.0, r.cool - DT)
+    r.grace = std.f32.max(0.0, r.grace - DT)
+    r.away = std.f32.max(0.0, r.away - DT)
+    // A jump pressed just before landing, or just after an edge, still counts.
+    if wish.jump { r.early = 0.13 }
+
+    if r.stun > 0.0 {
+        r.sliding = false
+        r.cling = 0.0
+        if !reeling {
+            let (a, b) = steer(r.vx, r.vz, wish.x * top, wish.z * top, (if much > 0.05 { PUSH_OFF } else if r.on { STUN_GRIP } else { 1.0 }) * STUN * DT)
+            r.vx = a
+            r.vz = b
+        }
+        w.lean_on_slope(mut r)
+        return
+    }
+    // Rivals run and jump, and leave walls alone.
+    if r.on { r.cling = 0.0 } else if !r.rival && !reeling { w.hold_wall(mut r, pushing, wx, wz) }
+    w.slide(i, mut r, wish, pushing && !reeling, wx, wz, top)
+
+    let fast = std.f32.hypot(r.vx, r.vz)
+    // The cosine of the angle between where they are going and where they want to go.
+    let same = if pushing && fast > 1.0 { (r.vx * wx + r.vz * wz) / fast } else { 1.0 }
+    // A boost wears off faster than speed earned from a hill.
+    let burn = if r.burst > 0.0 { KICK / LASTS } else { 0.0 }
+    r.burst = std.f32.max(0.0, r.burst - burn * DT)
+    if !reeling {
+        if r.cling > 0.0 {
+            // Along the wall they keep their speed, or pick up to running speed, and are drawn onto it.
+            let flank = r.nx != 0.0
+            let along = if flank { r.vz } else { r.vx }
+            let pace = std.f32.abs(along)
+            let next = std.f32.signum(along) * std.f32.max(pace, std.f32.min(top, pace + PUSH_OFF * DT))
+            r.vx = if flank { -r.nx * 3.0 } else { next }
+            r.vz = if flank { next } else { -r.nz * 3.0 }
+        } else if r.flung && !r.on && (r.away > 0.0 || std.f32.abs(wx * r.nx + wz * r.nz) < 0.4) {
+            // Holding forward MUST NOT steer a kick straight again, or it could never reach a facing wall.
+        } else if r.sliding && r.on {
+            if pushing { let (a, b) = bend(r.vx, r.vz, wx, wz, BEND * DT); r.vx = a; r.vz = b }
+            let keep = std.f32.max(0.0, fast - std.f32.max(GLIDE, burn) * DT) / std.f32.max(fast, 0.001)
+            r.vx *= keep
+            r.vz *= keep
+        } else if pushing && r.on && fast > 2.0 {
+            // On foot they go where they press. A sharp turn is a planted foot, and costs a little speed.
+            let off = std.f32.acos(std.f32.clamp(same, -1.0, 1.0))
+            let most = TURN * DT
+            let (a, b) = bend(r.vx, r.vz, wx, wz, most)
+            let aim = top * much
+            let next = if off > SHARP { fast * (1.0 - PLANT * std.f32.min(off, most)) } else if fast > aim { std.f32.max(aim, fast - (if fast > top + 0.1 { std.f32.max(FADE, burn) } else { GRIP }) * DT) } else { std.f32.min(aim, fast + PUSH_OFF * DT) }
+            r.vx = a * next / fast
+            r.vz = b * next / fast
+        } else if pushing && same > -0.3 && fast > top + 0.1 {
+            let (a, b) = bend(r.vx, r.vz, wx, wz, BEND * DT)
+            r.vx = a
+            r.vz = b
+        } else if pushing {
+            let (a, b) = steer(r.vx, r.vz, wx * top * much, wz * top * much, PUSH_OFF * (if r.on { 1.0 } else { 0.42 }) * DT)
+            r.vx = a
+            r.vz = b
+        } else if r.on {
+            let (a, b) = steer(r.vx, r.vz, 0.0, 0.0, GRIP * DT)
+            r.vx = a
+            r.vz = b
+        }
+    }
+    w.lean_on_slope(mut r)
+    w.leap(i, mut r)
+
+    // Extra speed drains in the air too, or hopping would be the way to travel.
+    let flying = std.f32.hypot(r.vx, r.vz)
+    if !r.on && !reeling && flying > top {
+        let keep = std.f32.max(top, flying - std.f32.max(AIR, burn) * DT) / flying
+        r.vx *= keep
+        r.vz *= keep
+    }
+    let pace = std.f32.hypot(r.vx, r.vz)
+    if pace > MOST {
+        r.vx *= MOST / pace
+        r.vz *= MOST / pace
+    }
+}
+
+/// Only a slide makes real use of a slope. A curved wall tips anyone on it back off.
+priv fn World.lean_on_slope(w: World, mut r: Racer) {
+    if !r.on { return }
+    let (sx, sz) = w.slope(r.x, r.z)
+    let k = if w.floor(r.x, r.z).curved { GRAVITY * 0.8 * DT } else { GRAVITY * (if r.sliding { 1.0 } else { 0.15 }) * DT / (1.0 + sx * sx + sz * sz) }
+    r.vx -= sx * k
+    r.vz -= sz * k
+}
+
+/// Starts and ends slides.
+priv fn World.slide(mut w: World, i: u64, mut r: Racer, wish: Wish, pushing: bool, wx: f32, wz: f32, top: f32) {
+    let speed = std.f32.hypot(r.vx, r.vz)
+    // A slide asked for just before landing still counts, as a jump does.
+    r.ready = if wish.slide && !r.down { 0.13 } else { std.f32.max(0.0, r.ready - DT) }
+    r.down = wish.slide
+    r.age += DT
+    if !wish.slide { r.spent = false }
+    if (!wish.slide && r.age >= LEAST) || (r.on && speed < 3.0) { r.sliding = false }
+    // A slide spends momentum. It ends back at running speed, unless a hill is still feeding it.
+    if r.sliding && r.on && r.age >= LEAST && speed <= top + 0.05 {
+        let (sx, sz) = w.slope(r.x, r.z)
+        let feed = -(sx * r.vx + sz * r.vz) / std.f32.max(speed, 0.001) * GRAVITY / (1.0 + sx * sx + sz * sz)
+        if feed <= GLIDE {
+            r.sliding = false
+            r.spent = true
+        }
+    }
+    if !((wish.slide && !r.spent) || r.ready > 0.0) || !r.on || r.sliding || speed <= 5.0 { return }
+    r.sliding = true
+    r.age = 0.0
+    r.ready = 0.0
+    // A slide sets off where they are pressing, as running turns at once. It MUST NOT turn back on itself.
+    if pushing && r.vx * wx + r.vz * wz > -0.3 * speed {
+        r.vx = wx * speed
+        r.vz = wz * speed
+    }
+    if r.cool > 0.0 { return }
+    // A boost MUST NOT stack on speed already there, or chaining slides would beat running.
+    let add = std.f32.clamp(top + KICK - speed, 0.0, KICK)
+    r.vx += r.vx / speed * add
+    r.vz += r.vz / speed * add
+    r.burst = add
+    r.cool = COOL
+    w.say(SLID, i, r, 1.0)
+}
+
+/// Jumps, from the ground or off a wall.
+priv fn World.leap(mut w: World, i: u64, mut r: Racer) {
+    if r.early <= 0.0 { return }
+    if !r.on && (r.cling > 0.0 || r.grace > 0.0) {
+        // Out from the wall, keeping the speed along it.
+        if r.nx != 0.0 { r.vx = r.nx * KICK_OFF } else { r.vz = r.nz * KICK_OFF }
+        r.vy = JUMP
+        r.away = 0.22
+        r.flung = true
+    } else if r.on || r.late > 0.0 {
+        r.vy = std.f32.min(JUMP + 5.5, std.f32.max(r.vy, 0.0) + JUMP)
+        if r.on {
+            let (rx, rz) = w.ride(r)
+            r.vx += rx
+            r.vz += rz
+        }
+        r.on = false
+        r.sliding = false
+    } else {
+        return
+    }
+    r.cling = 0.0
+    r.grace = 0.0
+    r.early = 0.0
+    r.late = 0.0
+    r.hopping = true
+    w.say(JUMPED, i, r, 1.0)
+}
+
+/// The pull on a racer in the air this tick.
+pub fn pull(r: Racer, short: bool) -> f32 {
+    if r.cling > 0.0 { WALL_PULL } else if r.hopping && short && r.vy > 0.0 { CUT * WEIGHT } else { WEIGHT }
+}
+
+/// Keeps or loses speed on touching down, and forgets the jump.
+pub fn World.touch_down(w: World, mut r: Racer, slide: bool) {
+    let top = TOP_SPEED * r.boost
+    let speed = std.f32.hypot(r.vx, r.vz)
+    if slide && r.stun <= 0.0 {
+        // Sliding onto a downhill turns some of the fall into speed.
+        let (sx, sz) = w.slope(r.x, r.z)
+        let into = (r.vy - sx * r.vx - sz * r.vz) / (1.0 + sx * sx + sz * sz)
+        if into < 0.0 {
+            r.vx += sx * into
+            r.vz += sz * into
+        }
+    } else if r.early <= 0.0 && r.stun <= 0.0 && speed > top {
+        // Landing with neither a slide nor another jump ready loses a little.
+        let keep = (top + (speed - top) * 0.8) / speed
+        r.vx *= keep
+        r.vz *= keep
+    }
+    r.vy = 0.0
+    r.on = true
+    r.hopping = false
+    r.cling = 0.0
+    r.grace = 0.0
+    r.used = NO_WALL
+    r.flung = false
+}
+
+priv fn walls(look: Look) -> bool {
+    match look {
+        Look.Wall => true,
+        _ => false,
+    }
+}
+
+/// The wall within reach of one side of a racer: which block it is, and the way out from it.
+priv fn World.beside(w: World, r: Racer) -> (u32, f32, f32) {
+    let along = std.f32.abs(r.vz) >= std.f32.abs(r.vx)
+    let sides: [f32; 2] = [-1.0, 1.0]
+    for s in sides {
+        let x = if along { r.x + s * (BODY + CATCH) } else { r.x }
+        let z = if along { r.z } else { r.z + s * (BODY + CATCH) }
+        for i in 0..w.level.blocks.len() {
+            let b = w.level.blocks[i]
+            if walls(b.look) && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.y - r.y > HOLD {
+                return (i.to_u32(), if along { -s } else { 0.0 }, if along { 0.0 } else { -s })
+            }
+        }
+    }
+    (NO_WALL, 0.0, 0.0)
+}
+
+/// Takes hold of a wall beside a racer in the air, or lets go of one. They stay only while pushing on along it.
+priv fn World.hold_wall(w: World, mut r: Racer, pushing: bool, wx: f32, wz: f32) {
+    let (at, nx, nz) = w.beside(r)
+    let flank = if r.cling > 0.0 { r.nx != 0.0 } else { nx != 0.0 }
+    let along = if flank { r.vz } else { r.vx }
+    let forward = pushing && std.f32.abs(along) > CLING && (if flank { wz } else { wx }) * std.f32.signum(along) > 0.3
+    if r.cling > 0.0 {
+        r.cling -= DT
+        if at == r.used && forward && r.cling > 0.0 { return }
+        r.cling = 0.0
+        r.grace = 0.13
+    } else if at != NO_WALL && at != r.used && forward && r.vy <= 5.0 {
+        r.cling = WALL_TIME
+        r.used = at
+        r.nx = nx
+        r.nz = nz
+        r.vy = std.f32.clamp(r.vy, 0.0, WALL_RISE)
+        r.hopping = false
+        r.flung = false
+    }
+}
+
+/// Whether a wall too tall to take stands at a spot.
+priv fn World.walled(w: World, x: f32, z: f32, y: f32, reach: f32) -> bool {
+    let f = w.wall(x, z)
+    f.y - y > reach && !f.curved
+}
+
+/// Drifts round the end of a wall that would only just be clipped. It MUST NOT carry anyone off a ledge.
+pub fn World.miss(w: World, mut r: Racer, reach: f32) {
+    if r.stun > 0.0 || r.line > 0.0 || std.f32.hypot(r.vx, r.vz) < 3.0 { return }
+    let along = std.f32.abs(r.vz) >= std.f32.abs(r.vx)
+    let way = if along { r.vz } else { r.vx }
+    let far = std.f32.signum(way) * (BODY + std.f32.abs(way) * 0.09)
+    let ax = if along { r.x } else { r.x + far }
+    let az = if along { r.z + far } else { r.z }
+    if !w.walled(ax, az, r.y, reach) { return }
+    for k in 1..=NUDGE {
+        let d = k.to_f32() * 0.1
+        for to in [d, -d] {
+            let ox: f32 = if along { to } else { 0.0 }
+            let oz: f32 = if along { 0.0 } else { to }
+            let footing = !r.on || w.floor(r.x + ox, r.z + oz).y >= r.y - STEP
+            if footing && !w.walled(ax + ox, az + oz, r.y, reach) && !w.walled(r.x + ox, r.z + oz, r.y, reach) {
+                let step = std.f32.signum(to) * std.f32.min(d, DRIFT * DT)
+                if along { r.x += step } else { r.z += step }
+                return
+            }
+        }
+    }
+}

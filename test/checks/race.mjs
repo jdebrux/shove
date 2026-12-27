@@ -31,6 +31,18 @@ export default {
     await page.keyboard.press('KeyP'); const p = await me(); await page.waitForTimeout(300); assert.equal((await me()).tick, p.tick, 'P freezes'); assert.ok(await page.isVisible('#carry')); await page.keyboard.press('KeyP')
     await page.waitForTimeout(300); assert.ok((await me()).tick > p.tick); assert.deepEqual(wrong, [])
   },
+  /** The camera turns for what the player does, and never for the way round. */
+  async camera() {
+    const { page, wrong, me } = await open(undefined, '#switchback'), eye = () => page.evaluate(() => shove.chase.heading), ran = from => page.waitForFunction(([x, z, far]) => Math.hypot(shove.race.racers[0].x - x, shove.race.racers[0].z - z) > far, [from.x, from.z, from.far], { timeout: 10000 })
+    const stood = () => page.waitForFunction(() => Math.hypot(shove.race.racers[0].vx, shove.race.racers[0].vz) < 0.2)
+    await page.click('#play'); await alone(page); await go(page)
+    const start = await eye(), a = await me(); await page.keyboard.down('KeyW'); await ran({ ...a, far: 6 }); await page.keyboard.up('KeyW'); assert.ok(Math.abs(await eye() - start) < 0.05, 'running ahead leaves it'); await stood()
+    const b = await me(); await page.keyboard.down('KeyD'); await ran({ ...b, far: 2 }); await page.keyboard.up('KeyD'); assert.ok(Math.abs(await eye() - start) < 0.05, 'running to the side leaves it'); await stood()
+    await page.keyboard.down('KeyW'); await page.keyboard.down('KeyA'); await page.waitForFunction(h => shove.chase.heading > h + 0.3, start, { timeout: 5000 }); await page.keyboard.up('KeyW'); await page.keyboard.up('KeyA'); await stood()
+    const turned = await eye(); await page.mouse.move(600, 300); await page.mouse.down(); await page.mouse.move(800, 300, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(700)
+    assert.ok(Math.abs(await eye() - turned + 1) < 0.05, `a drag stays where it was left, ${await eye() - turned}`)
+    await page.keyboard.press('KeyR'); await page.waitForFunction(() => shove.race.racers[0].safe > 2.2 && Math.abs(shove.chase.heading - shove.race.racers[0].face) < 0.01, null, { timeout: 2000 }); assert.deepEqual(wrong, [])
+  },
   async courses() {
     const { page, wrong, snap } = await open(), now = () => page.evaluate(() => ({ ...shove.pick, name: shove.course.level.name, hash: location.hash, racing: shove.playing, at: document.querySelector('.screen:not([hidden])').dataset.at })), names = await page.$$eval('#courses button b', b => b.map(x => x.textContent))
     assert.ok(names.length > 1); assert.equal((await now()).name, names[0]); assert.equal((await now()).hash, '')

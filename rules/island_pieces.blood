@@ -327,7 +327,7 @@ priv fn dip(mut n: Island, f: Frame, mut way: Vec<Step>) {
 
 /// Too wide to jump, and just right for a plank.
 priv fn gorge(mut n: Island, f: Frame, mut way: Vec<Step>) {
-    let wide: f32 = 7.9
+    let wide: f32 = 11.2
     let lip = (f.long - wide) * 0.5
     block(mut n, f, -0.5, lip, -2.2, 2.2, f.y0, Look.Path)
     block(mut n, f, f.long - lip, f.long + 0.5, -2.2, 2.2, f.y1, Look.Path)
@@ -341,7 +341,7 @@ priv fn gorge(mut n: Island, f: Frame, mut way: Vec<Step>) {
 priv fn hooks(mut n: Island, f: Frame, mut way: Vec<Step>) {
     // A tall one MUST have ground far enough out to catch whoever comes down from the top hook.
     let tall = f.top() - std.f32.min(f.y0, f.y1) > 6.0
-    let (near, far) = (if tall && f.y0 < f.y1 { f.long * 0.55 } else { 1.8 }, if tall && f.y1 < f.y0 { f.long * 0.55 } else { 1.8 })
+    let (near, far) = (if tall && f.y0 < f.y1 { f.long * 0.55 } else { 0.6 }, if tall && f.y1 < f.y0 { f.long * 0.55 } else { 0.6 })
     block(mut n, f, -0.5, near, -2.2, 2.2, f.y0, Look.Path)
     block(mut n, f, f.long - far, f.long + 0.5, -2.2, 2.2, f.y1, Look.Path)
     // Both hang from the higher side where a rope can reach, so that they work in either direction.

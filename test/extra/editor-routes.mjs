@@ -68,10 +68,10 @@ let round = 0; for (const ids of [['gated', 'straight'], ['up', 'gated', 'right'
 
 // What the buttons beside a problem do MUST put it right.
 const gap = routed({ ...empty(), blocks: [...empty().blocks, { x0: -7, x1: 7, z0: -50, z1: -26, y: 0 }], steps: [{ kind: 'start', x: 0, z: 3 }, { kind: 'finish', x: 0, z: -45 }] })
-const gate = o => routed({ ...empty(), blocks: [{ x0: -6, x1: 6, z0: -40, z1: 8, y: 0 }], gates: [{ x0: -6, x1: 6, z0: -15.3, z1: -14.7, y: 0, opens: { x: 2, z: -10 }, bolts: { x: -2, z: -20 }, ...o }], steps: [{ kind: 'start', x: 0, z: 3 }, { kind: 'finish', x: 0, z: -35 }] })
+const gate = o => routed({ ...empty(), blocks: [{ x0: -6, x1: 6, z0: -55, z1: 8, y: 0 }], gates: [{ x0: -6, x1: 6, z0: -30.3, z1: -29.7, y: 0, opens: { x: 2, z: -25 }, bolts: { x: -2, z: -35 }, ...o }], steps: [{ kind: 'start', x: 0, z: 3 }, { kind: 'finish', x: 0, z: -50 }] })
 const sunk = routed({ ...empty(), blocks: [{ x0: -7, x1: 7, z0: -30, z1: 8, y: -6 }] })
 assert.ok(problems(sunk).some(w => w.stop && /under the water/.test(w.text)))
-const backwards = gate({ opens: { x: 2, z: -20 }, bolts: { x: -2, z: -10 } })
+const backwards = gate({ opens: { x: 2, z: -35 }, bolts: { x: -2, z: -25 } })
 for (const [name, broken] of [['Fill the gap', gap], ['Make a way round', gate()], ['Turn it round', backwards], ['Lower the water', sunk]]) {
   let level = broken, tries = 0; assert.ok(problems(level).some(w => w.fix?.name === name), `${name} is offered`)
   // Turning a gate round can show that it needs a way round as well.

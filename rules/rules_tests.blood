@@ -73,7 +73,7 @@ test "a jump goes up once and lands" {
         assert !heard(w, JUMPED, 0)
         top = std.f32.max(top, w.racers[0].y)
     }
-    assert top > 1.4 && top < 2.0 && w.racers[0].on && w.racers[0].y == 0.0
+    assert top > 1.2 && top < 1.5 && w.racers[0].on && w.racers[0].y == 0.0
 }
 
 test "falling in returns a racer to their last save point" {
@@ -109,7 +109,7 @@ test "the finish is recorded once" {
         w.step()
         if heard(w, FINISHED, 0) { times += 1 }
     }
-    assert times == 1 && w.racers[0].finish > 300 && w.racers[0].finish < 600 && w.racers[0].save == 1
+    assert times == 1 && w.racers[0].finish > 200 && w.racers[0].finish < 450 && w.racers[0].save == 1
 }
 
 test "every rival finishes, and the same seed gives the same race" (seed: u64) {
@@ -364,6 +364,8 @@ test "gear never makes a runner faster" {
             w.racers[0].wish = Wish { z: -1.0, left: w.racers[0].z < -16.0 && w.planks.len() == 0 }
             w.step()
             if w.racers[0].on { best = std.f32.max(best, std.f32.hypot(w.racers[0].vx, w.racers[0].vz)) }
+            // Further on, the plank is out of reach and goes home.
+            if w.racers[0].on && w.racers[0].z < -30.0 { break }
         }
         // Stepping down off the end of a plank pulls a little, as any slope does.
         assert best > TOP_SPEED - 0.1 && best < TOP_SPEED + 0.15

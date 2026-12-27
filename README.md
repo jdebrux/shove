@@ -1,7 +1,7 @@
 <img src="docs/assets/header.webp" width="100%" alt="Shove. A gull with chips on its head, a crab, a pufferfish, a walrus and a frog run down a pier past a row of beach huts.">
 
-**An obstacle race for the browser.** Run, jump and shove your way past five
-rivals, and steal their gear while you're at it. Race the computer, or send
+**An obstacle race for the browser.** Run, slide, jump and shove your way past
+five rivals, and steal their gear while you're at it. Race the computer, or send
 friends a link.
 
 ## Quick start
@@ -42,8 +42,9 @@ server only answers to your own computer, so playing over the internet needs
 |---|---|---|
 | Move | WASD or arrows | Left stick |
 | Look | Drag | Right stick |
-| Jump | Space | A |
-| Shove | E, Shift or click | B or X |
+| Jump, hold for higher | Space | A |
+| Slide | Shift or C | B or LT |
+| Shove | E or click | X |
 | Use your gear | Q and F | LB and RB |
 
 On a touch screen, drag on the left to move and on the right to look.

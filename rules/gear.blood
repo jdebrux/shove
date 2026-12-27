@@ -57,10 +57,10 @@ pub const HOME: u32 = 14
 pub const NOPE: u32 = 15
 
 /// The widest gap a plank crosses, and the highest wall it leans on.
-const PLANK_REACH: f32 = 9.2
+const PLANK_REACH: f32 = 12.2
 const PLANK_CLIMB: f32 = 3.0
 /// How far ahead to look for an edge, in quarter metres. Runners cover this in 0.7 s, which MUST be time enough to react.
-const PLANK_SEES: i32 = 26
+const PLANK_SEES: i32 = 38
 const PLANK_HALF: f32 = 0.8
 const PLANK_STAYS: f32 = 14.0
 const PLANK_LEASH: f32 = 26.0
@@ -126,7 +126,7 @@ priv fn World.reach(w: World, r: Racer, way: f32) -> Option<Laid> {
         here = h
     }
     if edge < 0.0 { return .None }
-    for i in 0..=36 {
+    for i in 0..=48 {
         let s = edge + i.to_f32() * 0.25
         if s - edge > PLANK_REACH { break }
         let (h, door) = w.still(r.x + fx * (s + 0.1), r.z + fz * (s + 0.1))
@@ -240,7 +240,8 @@ pub fn World.reel(w: World, r: Racer, let_go: bool) -> Racer {
         me.tired = 0.25
         me.vx = (if flat > 2.0 { r.vx / flat } else { fx }) * 7.0
         me.vz = (if flat > 2.0 { r.vz / flat } else { fz }) * 7.0
-        me.vy = 6.5
+        me.vy = 7.5
+        me.hopping = false
     } else {
         me.vx = dx / far * ROPE_SPEED
         me.vy = dy / far * ROPE_SPEED

@@ -3,8 +3,8 @@ namespace rules
 
 /// Set in a packed wish when nobody is asking for anything, so a rival's brain drives that racer for the tick. `Wish.unpack` ignores it.
 pub const AWAY: u32 = 8_388_608
-/// The bits of a packed wish that say where to run. The rest are buttons, which last for one tick.
-pub const STEER: u32 = 65535
+/// The bits of a packed wish that say how to run: the direction, then slide and short, which are held. The rest last for one tick.
+pub const STEER: u32 = 65535 | 3 << 21
 
 /// Makes one race stand exactly where another does, without copying the level. Both MUST be on the same one.
 /// It builds the whole race afresh, so that a new field cannot be left out by mistake. That field MUST NOT have a default.
